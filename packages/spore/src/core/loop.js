@@ -97,6 +97,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
   let drifted = false
   const emptyState = { retries: 0 }
   let toldOfSchedules = false
+  let resentAt = null
   let held = null
   const emit = (event, data) => emitter.emit(event, data)
   const startedAt = Date.now()
@@ -260,6 +261,14 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     ledger.own = usage.cost
 
     if (res.status === 'incomplete') {
+      // A finish that contradicts what the provider sent is its slip, not the model's reply:
+      // the round is asked again, once, and nothing the reply carried is kept or run.
+      if (res.warning === 'inconsistentReply' && resentAt !== i) {
+        resentAt = i + 1
+        logger.warn({ round: i, model: model?.id, detail: res.warningDetail }, '[loop] the provider\'s reply contradicts itself — asking the round again')
+        emit('inconsistent_reply', { round: i, model: model?.id || 'unknown', warning: res.warning, detail: res.warningDetail })
+        continue
+      }
       throw new SporeError('the model stopped before finishing its reply', {
         type: 'MODEL_REPLY_INCOMPLETE',
         detail: `round ${i}${res.warning ? `: ${res.warning}` : ''}${res.warningDetail ? ` (${res.warningDetail})` : ''}`

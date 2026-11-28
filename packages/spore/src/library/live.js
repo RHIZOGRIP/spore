@@ -127,6 +127,10 @@ export function applyEvent (live, event) {
       live.text = ''
       live.notes.push({ kind: 'note', text: 'a schedule it wrote will not fire — putting that right' })
       return true
+    case 'inconsistent_reply':
+      live.text = ''
+      live.notes.push({ kind: 'note', text: 'the provider\'s reply contradicted itself — asking again' })
+      return true
     case 'compaction_started':
       live.notes.push({ kind: 'note', text: `summarizing ${event.messages} earlier messages before the first round…` })
       return true

@@ -4,6 +4,28 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.75.0] — Fixed: a turn survives a provider reply that contradicts itself
+
+### Fixed
+
+- A turn no longer ends when the provider finishes a reply in a way that contradicts what it sent:
+  Anthropic at times ends a message normally after a complete tool call, and a turn of eleven
+  sound rounds ended there with `MODEL_REPLY_INCONSISTENT`. mohdel 4.12.0 reports such a reply as
+  `incomplete` with the warning `inconsistentReply`, and the loop now asks the round again, once:
+  nothing of the reply is kept or run, the retry is the next round, and its spend and the refused
+  reply's both count. A second such reply in a row ends the turn with `MODEL_REPLY_INCOMPLETE`,
+  as every other `incomplete` reply still does at once.
+
+### Added
+
+- The event `inconsistent_reply` (`round`, `model`, `warning`, `detail`) each time a round is
+  asked again for that reason. `applyEvent` drops the text streamed for the refused reply.
+
+### Changed
+
+- mohdel 4.12.0. An Anthropic tool call whose input is not a JSON object now ends the turn with
+  `MODEL_REPLY_INCOMPLETE` (`malformedResponse`) instead of being retried as a network error.
+
 ## [1.74.0] — Added: the HTTP API flushes a spore and serves approvals
 
 ### Added

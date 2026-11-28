@@ -403,6 +403,50 @@ describe('tool loop', () => {
     expect(ran).toEqual([])
   })
 
+  describe('a reply whose finish contradicts what the provider sent', () => {
+    const contradictory = { status: 'incomplete', output: 'Reading it now.', warning: 'inconsistentReply', warningDetail: 'end_turn', cost: 0.01, toolCalls: [{ id: 'c1', name: 'echo', arguments: { text: 'refused' } }] }
+    const watched = () => {
+      const seen = []
+      return { seen, emitter: { emit: (event, data) => { if (event === 'inconsistent_reply') seen.push(data) }, on () {} } }
+    }
+    const echoing = () => {
+      const ran = []
+      return { ran, toolFns: { ...makeToolFns(), echo: ({ text }) => { ran.push(text); return text } } }
+    }
+
+    it('asks the round again once, and runs only the calls of the sound reply', async () => {
+      const m = mockModel([contradictory, toolUse([{ name: 'echo', args: { text: 'sound' } }]), completed('done')])
+      const { seen, emitter } = watched()
+      const { ran, toolFns } = echoing()
+      const res = await run({ model: m, toolFns, emitter, limits: { rounds: { soft: 5, hard: 9 } } })
+      expect(res).toMatchObject({ output: 'done', stopReason: 'answer', rounds: 3 })
+      expect(ran).toEqual(['sound'])
+      expect(seen).toEqual([{ round: 0, model: 'unknown', warning: 'inconsistentReply', detail: 'end_turn' }])
+      expect(res.messages.some(msg => textOf(msg.content).includes('Reading it now.'))).toBe(false)
+      expect(res.usage.cost).toBeCloseTo(0.01)
+    })
+
+    it('ends the turn when the round asked again is cut too', async () => {
+      const { seen, emitter } = watched()
+      const { ran, toolFns } = echoing()
+      await expect(run({ model: mockModel([contradictory, contradictory]), toolFns, emitter, limits: { rounds: { soft: 5, hard: 9 } } }))
+        .rejects.toMatchObject({ type: 'MODEL_REPLY_INCOMPLETE', detail: 'round 1: inconsistentReply (end_turn)' })
+      expect(ran).toEqual([])
+      expect(seen).toHaveLength(1)
+      const cut = { status: 'incomplete', output: 'One PR per', warning: 'insufficientOutputBudget' }
+      await expect(run({ model: mockModel([contradictory, cut]), limits: { rounds: { soft: 5, hard: 9 } } }))
+        .rejects.toMatchObject({ type: 'MODEL_REPLY_INCOMPLETE', detail: 'round 1: insufficientOutputBudget' })
+    })
+
+    it('asks again each time it happens after a sound round', async () => {
+      const m = mockModel([contradictory, toolUse([{ name: 'echo', args: { text: 'a' } }]), contradictory, completed('done')])
+      const { seen, emitter } = watched()
+      const res = await run({ model: m, emitter, limits: { rounds: { soft: 9, hard: 12 } } })
+      expect(res).toMatchObject({ output: 'done', rounds: 4 })
+      expect(seen.map(e => e.round)).toEqual([0, 2])
+    })
+  })
+
   it('never drops tool calls a reply carries, whatever its status says', async () => {
     const ran = []
     const toolFns = { ...makeToolFns(), echo: ({ text }) => { ran.push(text); return text } }

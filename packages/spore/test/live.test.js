@@ -91,6 +91,9 @@ describe('the default rendering of a running turn', () => {
     expect(scheduled.text).toBe('No reminder is set.')
     expect(scheduled.notes).toEqual([{ kind: 'note', text: 'a schedule it wrote will not fire — putting that right' }])
     expect(liveOf([said('I will remind you.'), { event: 'schedule_refused', round: 2, schedules: [], answered: true }]).text).toBe('I will remind you.')
+    const resent = liveOf([said('Reading it now.'), { event: 'inconsistent_reply', round: 3, model: 'anthropic/claude-haiku-5-5', warning: 'inconsistentReply', detail: 'end_turn' }, said('Here it is.')])
+    expect(resent.text).toBe('Here it is.')
+    expect(resent.notes).toEqual([{ kind: 'note', text: 'the provider\'s reply contradicted itself — asking again' }])
   })
 
   it('heads it with what the model wrote for the person, else the last paragraph of its reasoning summary, never its raw reasoning', () => {

@@ -1140,8 +1140,8 @@ dependencies = [
 
 [[package]]
 name = "mohdel-client"
-version = "4.11.0"
-source = "git+https://github.com/clbrge/mohdel?tag=v4.11.0#c724161803e80bda278a5d3623879913a27c2684"
+version = "4.12.0"
+source = "git+https://github.com/clbrge/mohdel?tag=v4.12.0#a447d15bca597afda0c4d33a4b7f77e1f9772308"
 dependencies = [
  "async-trait",
  "futures",
@@ -1153,8 +1153,8 @@ dependencies = [
 
 [[package]]
 name = "mohdel-protocol"
-version = "4.11.0"
-source = "git+https://github.com/clbrge/mohdel?tag=v4.11.0#c724161803e80bda278a5d3623879913a27c2684"
+version = "4.12.0"
+source = "git+https://github.com/clbrge/mohdel?tag=v4.12.0#a447d15bca597afda0c4d33a4b7f77e1f9772308"
 dependencies = [
  "indexmap 2.11.4",
  "serde",
@@ -1164,8 +1164,8 @@ dependencies = [
 
 [[package]]
 name = "mohdel-thin-gate"
-version = "4.11.0"
-source = "git+https://github.com/clbrge/mohdel?tag=v4.11.0#c724161803e80bda278a5d3623879913a27c2684"
+version = "4.12.0"
+source = "git+https://github.com/clbrge/mohdel?tag=v4.12.0#a447d15bca597afda0c4d33a4b7f77e1f9772308"
 dependencies = [
  "async-trait",
  "bytes",
