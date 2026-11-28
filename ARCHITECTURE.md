@@ -140,7 +140,15 @@ The format is decided by the first bytes and not the extension (`src/core/media.
 as the container it is: a `.wav` opens with the same four bytes as a WebP.
 
 **An image is a message part, not an envelope field.** As a part it replays with the rest of the
-transcript, and **compaction is the bound** — there is no second retention policy beside it.
+transcript. Compaction bounds it as it bounds everything else, by tokens — and a picture is also
+bytes: each one is sent whole on every call, so a scanned file read page by page reaches what a
+provider takes in one request (Anthropic: 32 MB) long before it reaches the context window. So
+`sanitizeTranscript` holds the pictures sent to a bound of their own, on their size on disk: once
+those in the transcript pass 8 MiB, the oldest are replaced by a note naming the file, down to
+4 MiB. Down to a low mark rather than one at a time, so that what is sent ahead of the newest
+messages stays the same between two drops and a provider's prompt cache holds. The newest
+picture is always sent. The stored transcript keeps every part; the agent reads a page again to
+see it again.
 
 It replays by its path, not its bytes. A file deleted, or no longer granted, after it was looked at
 is replaced by a note saying so before each call (`sanitizeTranscript`), so the spore can still answer;
@@ -159,8 +167,9 @@ cannot look, and `read` says exactly that rather than failing as a decode error 
 bound together. The pair is **intake per turn**, not a soft/hard pair; what bounds the accumulation
 across a long conversation is compaction. A precursor may declare its own.
 
-An image carries no characters and about a thousand tokens, so `estimateTokens` counts one
-as 6000 characters (`src/resilience/context-guard.js`).
+An image carries no characters and thousands of tokens, so `estimateTokens` counts one as 14,000
+characters, 3,500 tokens (`src/resilience/context-guard.js`): over what a provider counts for a
+scanned page, since the guard is there to compact early.
 
 **The grant is checked against the model's catalog entry.** When the entry's `inputFormat` lists
 no `image`, `read` refuses the picture and names the model, and every image part already in the

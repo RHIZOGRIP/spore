@@ -178,6 +178,11 @@ describe('an image is not free, and the guard has to see that', () => {
     const withImage = { role: 'tool', content: [{ type: 'text', text: 'abcd' }, { type: 'image', fileUri: 'file:///x.png', mimeType: 'image/png' }] }
     expect(estimateTokens([withImage])).toBeGreaterThan(estimateTokens([text]) + 100)
   })
+
+  it('counts a page as what a provider counted for a scanned one', () => {
+    const page = { role: 'tool', content: [{ type: 'image', fileUri: 'file:///x.jpg', mimeType: 'image/jpeg' }] }
+    expect(estimateTokens([page])).toBe(3500)
+  })
 })
 
 describe('the definition declares what may be looked at', () => {

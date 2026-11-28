@@ -126,6 +126,15 @@ describe('recovery supervisor', () => {
     expect(messages[2].content).toMatch(/compacted/)
   })
 
+  it('ends at once on a request the gate says is too large, under the gate\'s own type', async () => {
+    const model = mockModel(() => { throw typedError('PROTOCOL_PAYLOAD_TOO_LARGE', { detail: 'body exceeds 67108864 bytes' }) })
+    const events = []
+    const wrapped = recoveryOf(model, { messages: [], emitter: { emit: (type, data) => events.push({ type, data }) } })
+    await expect(onTheClock(wrapped.answer(() => ({}), {}))).rejects.toMatchObject({ type: 'PROTOCOL_PAYLOAD_TOO_LARGE', retryable: false })
+    expect(model.callCount).toBe(1)
+    expect(events.filter(e => e.type === 'recovery')).toEqual([])
+  })
+
   it('waits out a refusal that names its wait, spending no retry on it', async () => {
     const cooling = () => {
       const err = typedError('PROVIDER_COOLDOWN', { retryable: true, detail: 'chatgpt is in cooldown for 1s' })

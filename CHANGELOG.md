@@ -4,6 +4,27 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.76.0] — Fixed: a spore that looks at many pictures no longer outgrows what a provider takes
+
+### Fixed
+
+- A conversation that looked at many pictures died for good once they added up to more than one
+  request may carry: every picture was sent whole on every call, so a scanned file read page by
+  page passed the gate's body limit at 33 pages, and every later turn failed the same way. The
+  pictures sent are now bounded by their size on disk: once those in the transcript pass 8 MiB,
+  the oldest are replaced by a note naming the file, down to 4 MiB, and the agent reads a page
+  again to see it again. The newest picture is always sent, and the stored transcript keeps every
+  one. `reference.md` says so; `spore upgrade` brings it to an existing spore.
+- The history estimate counts a picture as 3,500 tokens, up from 1,500: a provider counted a
+  scanned page as about 3,300, so a spore reading pages bounded its history too late and reported
+  `estimate_drift` every turn.
+
+### Changed
+
+- mohdel 4.13.0. A request the gate refuses as too large ends the turn at once with
+  `PROTOCOL_PAYLOAD_TOO_LARGE`; it was retried three times as `NET_ERROR` and ended with that.
+  The gate's body limit is 64 MiB, up from 16 MiB.
+
 ## [1.75.0] — Fixed: a turn survives a provider reply that contradicts itself
 
 ### Fixed

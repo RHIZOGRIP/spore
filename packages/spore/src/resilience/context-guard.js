@@ -16,11 +16,11 @@ import { silent } from '../observability/logger.js'
 
 const CHARS_PER_TOKEN = 4
 
-// An image part carries no characters and about a thousand tokens, so a char count alone
-// reads a page the model is looking at as free. Deliberately over rather than under: the
-// guard's job is to compact early, and a cheap image counted dear costs one extra
-// compaction, where a dear one counted cheap costs the turn.
-const CHARS_PER_IMAGE = 6000
+// An image part carries no characters and thousands of tokens — a scanned page was counted as
+// about 3,300 by the provider — so a char count alone reads a page the model is looking at as
+// free. Deliberately over rather than under: the guard's job is to compact early, and a cheap
+// image counted dear costs one extra compaction, where a dear one counted cheap costs the turn.
+const CHARS_PER_IMAGE = 14000
 const COMPACT_MARKER = '[compacted — re-read if needed]'
 const PROTECT_TAIL = 6 // never compact the last N messages
 

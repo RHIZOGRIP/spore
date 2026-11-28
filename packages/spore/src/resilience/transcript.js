@@ -7,10 +7,15 @@
  *   - a picture that can no longer be read is replaced by a note saying so — an image part
  *     replays by its path, so a file removed after it was looked at would fail every later call;
  *   - every picture is replaced by a note when the model takes none — a picture looked at on
- *     a model that took it, or before its catalog entry said otherwise, would fail every later call.
+ *     a model that took it, or before its catalog entry said otherwise, would fail every later call;
+ *   - the oldest pictures are replaced by a note once those on disk pass `PICTURES_HIGH` bytes,
+ *     down to `PICTURES_LOW` — every picture is sent whole on every call, so a long scanned file
+ *     read page by page would grow the request past what a provider takes. Down to a low mark
+ *     rather than one at a time, so what is sent ahead of the newest messages stays the same
+ *     between two drops and a provider's prompt cache holds.
  */
 
-import { accessSync, constants } from 'node:fs'
+import { accessSync, constants, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { effectiveContextLimit } from 'mohdel'
@@ -24,6 +29,8 @@ const FALLBACK_MAX_RESULT_SIZE = 50000
 const RESULT_BUDGET_RATIO = 0.10 // 10% of context per single tool result
 const CHARS_PER_TOKEN = 4
 const TRUNCATION_NOTICE = '\n\n[truncated — output exceeded size limit]'
+const PICTURES_HIGH = 8 * 1024 * 1024
+const PICTURES_LOW = 4 * 1024 * 1024
 
 /**
  * Compute max tool result size from model context limit.
@@ -99,6 +106,28 @@ function withoutLostPictures (msg, blind, logger) {
   if (lost) msg.content = content
 }
 
+function withoutOldPictures (messages, logger) {
+  const held = []
+  for (const msg of messages) {
+    if (!Array.isArray(msg.content)) continue
+    msg.content.forEach((part, at) => {
+      if (part?.type !== 'image' || typeof part.fileUri !== 'string' || !part.fileUri.startsWith('file:')) return
+      const path = fileURLToPath(part.fileUri)
+      held.push({ msg, at, path, bytes: statSync(path).size })
+    })
+  }
+  let bytes = held.reduce((sum, picture) => sum + picture.bytes, 0)
+  if (bytes <= PICTURES_HIGH) return
+  const sent = bytes
+  let dropped = 0
+  while (bytes > PICTURES_LOW && dropped < held.length - 1) {
+    const { msg, at, path, bytes: size } = held[dropped++]
+    msg.content = msg.content.with(at, { type: 'text', text: `[a picture was looked at here: ${path} — read it again to see it]` })
+    bytes -= size
+  }
+  logger.info({ dropped, kept: held.length - dropped, bytes, was: sent }, '[transcript] pictures looked at earlier are past their bound — replaying a note in place of the oldest')
+}
+
 /**
  * Sanitize a messages array in-place before sending to the model.
  * Returns the same array (mutated) for convenience.
@@ -114,6 +143,7 @@ export function sanitizeTranscript (messages, { maxResultSize = FALLBACK_MAX_RES
   const resolvedCalls = new Set()
 
   for (const msg of messages) withoutLostPictures(msg, blind, logger)
+  if (!blind) withoutOldPictures(messages, logger)
 
   for (const msg of messages) {
     if (msg.role !== 'tool') continue

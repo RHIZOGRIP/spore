@@ -168,7 +168,9 @@ them under `ignored`. How many you may look at in one turn, and their total size
 `spore.cmk` as `images: [count, size]` — when that line is absent this workspace cannot look at anything
 and `read` says so rather than failing obscurely. A model that takes no images cannot look
 either, whatever the line says: `read` refuses and names the model, and a picture looked at
-earlier, on a model that took it, is a note in its place. Running a program over a picture is
+earlier, on a model that took it, is a note in its place. Only the most recent pictures
+stay in view: an older one becomes a note naming its file, which you read again when you need
+to see it. Running a program over a picture is
 always available whatever the line says: anything on the box that reads images runs under
 `exec`.
 

@@ -93,6 +93,60 @@ describe('a message whose content is parts', () => {
     expect(messages[2].content[1]).toEqual(note)
   })
 
+  describe('among many looked at', () => {
+    const PAGE = 400 * 1024
+    const PICTURES_HIGH = 8 * 1024 * 1024
+    const PICTURES_LOW = 4 * 1024 * 1024
+    const pagesRead = (count, bytes = PAGE) => Array.from({ length: count }, (_, i) => {
+      const path = join(pictures, `scan-${bytes}-${i}.jpg`)
+      writeFileSync(path, Buffer.alloc(bytes, 0xff))
+      return { path, message: { role: 'tool', toolCallId: `p${i}`, toolName: 'read', content: [{ type: 'text', text: `page ${i}` }, { type: 'image', fileUri: pathToFileURL(path).href, mimeType: 'image/jpeg' }] } }
+    })
+    const transcriptOf = (pages) => [
+      { role: 'assistant', content: '', toolCalls: pages.map((_, i) => ({ id: `p${i}`, name: 'read', arguments: {} })) },
+      ...pages.map(page => page.message)
+    ]
+    const shown = (messages) => messages.filter(msg => Array.isArray(msg.content) && msg.content.some(part => part.type === 'image'))
+
+    it('stays as it is while the pictures are within their bound', () => {
+      const pages = pagesRead(Math.floor(PICTURES_HIGH / PAGE))
+      const messages = transcriptOf(pages)
+      sanitizeTranscript(messages)
+      expect(shown(messages)).toHaveLength(pages.length)
+    })
+
+    it('becomes a note once they pass it, the oldest first, and the newest are still shown', () => {
+      const pages = pagesRead(40)
+      const messages = transcriptOf(pages)
+      sanitizeTranscript(messages)
+      const kept = Math.floor(PICTURES_LOW / PAGE)
+      expect(shown(messages).map(msg => msg.content[0].text)).toEqual(pages.slice(-kept).map((_, i) => `page ${40 - kept + i}`))
+      expect(messages[1].content).toEqual([
+        { type: 'text', text: 'page 0' },
+        { type: 'text', text: `[a picture was looked at here: ${pages[0].path} — read it again to see it]` }
+      ])
+    })
+
+    it('is dropped with others at once, so what is sent stays the same until they pass the bound again', () => {
+      const pages = pagesRead(40)
+      const messages = transcriptOf(pages)
+      sanitizeTranscript(messages)
+      const after = structuredClone(messages)
+      const next = pagesRead(1, PAGE + 1)[0].message
+      messages.push({ role: 'assistant', content: '', toolCalls: [{ id: next.toolCallId, name: 'read', arguments: {} }] }, next)
+      sanitizeTranscript(messages)
+      expect(messages.slice(0, after.length)).toEqual(after)
+      expect(shown(messages)).toHaveLength(shown(after).length + 1)
+    })
+
+    it('keeps the newest however large it is', () => {
+      const pages = pagesRead(2, PICTURES_HIGH)
+      const messages = transcriptOf(pages)
+      sanitizeTranscript(messages)
+      expect(shown(messages).map(msg => msg.content[0].text)).toEqual(['page 1'])
+    })
+  })
+
   it('keeps a picture that is inline rather than on disk', () => {
     const inline = { type: 'image', fileUri: 'data:image/png;base64,iVBORw==', mimeType: 'image/png' }
     const messages = [{ role: 'user', content: [{ type: 'text', text: 'see this' }, inline] }]

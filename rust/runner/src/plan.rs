@@ -917,7 +917,7 @@ mod tests {
 
     #[test]
     fn plans_a_checks_cell_from_checks_and_nowhere_else() {
-        let r = root("check");
+        let r = root("checks-cell");
         fs::create_dir_all(r.0.join("checks")).unwrap();
         fs::write(
             r.0.join("checks/answer.cmk"),
