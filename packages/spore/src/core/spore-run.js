@@ -25,7 +25,7 @@ import { loop } from './loop.js'
 import { takesNoImages } from './media.js'
 import { describeCall } from './call-table.js'
 import { COMPACTED, marked } from './marks.js'
-import { CELLS_DIR, DATA_DIR, appendCompaction, linkTurnTmp, appendTranscript, fromPerson, inboxConsumed, keptCells, readInbox, readInboxFrom, readTreeKey, countSaidSoFar, runningLimits, turnTmpOf, writableDirs, writeOutcome } from './spore-dir.js'
+import { CELLS_DIR, DATA_DIR, appendCompaction, linkTurnTmp, appendTranscript, fromPerson, inboxConsumed, keptCells, openInteractionLine, openInteractions, readInbox, readInboxFrom, readTreeKey, countSaidSoFar, runningLimits, turnTmpOf, writableDirs, writeOutcome } from './spore-dir.js'
 import { dataBytesIn, deliverablesIn } from './deliverables.js'
 import { refusedSince, scheduleDir } from './schedule.js'
 import { composeSystem } from './system-prompt.js'
@@ -50,6 +50,14 @@ function cellsLine (ws) {
   const alive = keptCells(ws).filter(cell => cell.dead === null).length
   if (!alive) return null
   return `[Kept cells: ${alive} alive — ${CELLS_DIR}/ has each one's entry; ask one again with spawn --resume.]`
+}
+
+// Beside both: what the spore asked for outside itself and is still waiting on, which a long
+// conversation loses sight of. None open is no line, so such a turn is sent as it was before.
+function interactionsLine (ws) {
+  const open = openInteractions(ws)
+  if (!open.length) return null
+  return `[Open interactions: you asked for these and none has an outcome yet. One that no longer stands — answered another way, or replaced — is yours to cancel or supersede with $SPORE_INTERACT.\n${open.map(openInteractionLine).join('\n')}]`
 }
 
 /**
@@ -411,7 +419,7 @@ export async function runSpore ({
       model,
       system: systemBlocks,
       prompt: turnPrompt,
-      now: dated ? [nowLine(), cellsLine(WS)].filter(Boolean).join('\n') : null,
+      now: dated ? [nowLine(), cellsLine(WS), interactionsLine(WS)].filter(Boolean).join('\n') : null,
       recall,
       tools: defs,
       toolFns: fns,

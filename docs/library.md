@@ -839,7 +839,7 @@ Starts the spore's conversation over from its next turn, which replays a note in
 was said before; the transcript keeps every entry, and memory reaches what was said. `by` is who
 asked, as the note and `log` name it. The note lists what is still open, which `open` returns: the
 question the last turn asked or null, approvals not yet settled `{ id, place, until }`, running
-jobs `{ name, startedAt }`, and interactions not yet answered `{ id, handler, askedAt }`. No model
+jobs `{ name, startedAt }`, and interactions not yet answered `{ id, handler, askedAt, expires, route }`. No model
 is called. Only between turns, under the spore's lock. Throws `FLUSH_INVALID` without `by`,
 `NOT_A_WORKSPACE`, `SPORE_RUNNING` while a turn runs, and `SPORE_CRASHED` when its last runner died
 without recording its turn.

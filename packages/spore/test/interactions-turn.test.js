@@ -24,6 +24,7 @@ import { createApiServer } from '../api/server.js'
 import { definitionWith } from '../src/testing.js'
 import { forkWorkspace } from '../src/core/fork.js'
 import { readCalls } from '../src/core/call-record.js'
+import { textOf } from '../src/core/message.js'
 import { flush } from '../src/library/verbs.js'
 
 const run = promisify(execFile)
@@ -235,6 +236,34 @@ describe('an interaction asked from a turn', () => {
     expect(said('none.err')).toMatch(/^interact: INTERACTION_ROUTES: .*name one with --route: terminal, telegram:main\/42/)
     expect(said('other.err')).toMatch(/^interact: INTERACTION_ROUTES: telegram:main\/7 is not where/)
     expect(service.received.map(r => r.payload.route)).toEqual(['telegram:main/42'])
+  })
+
+  it('is named ahead of each later turn\'s message while it is open, and no longer once it is cancelled', async () => {
+    const told = (text) => JSON.parse(prompts.at(-1)).map(textOf).find(said => said.endsWith(text))
+    script.push(
+      ...writeData(),
+      calls('wsexec', { command: 'node "$SPORE_INTERACT" create review data/review --expires 2999-01-01T00:00:00Z', out: 'data/created.json' }),
+      answers('asked')
+    )
+    const asked = await send('ask the editor')
+    expect(asked.code, asked.stderr).toBe(0)
+    const { id } = JSON.parse(said('created.json'))
+    const [row] = interactionsIn(ws)
+    expect(told('ask the editor')).not.toContain('Open interactions')
+
+    script.push(
+      calls('wsexec', { command: `node "$SPORE_INTERACT" cancel ${id}`, out: 'data/cancelled.json' }),
+      answers('cancelled')
+    )
+    const typed = await send('I would rather say it here: keep them all')
+    expect(typed.code, typed.stderr).toBe(0)
+    expect(told('keep them all')).toMatch(/^\[Now: [^\n]*\n\[Open interactions: /)
+    expect(told('keep them all')).toContain(`\n- interaction ${id}, asked of review at ${row.askedAt}, open until ${row.expires}, its answer going to terminal, its data in interactions/${id}/]\n\n`)
+
+    script.push(answers('nothing open'))
+    const after = await send('anything left')
+    expect(after.code, after.stderr).toBe(0)
+    expect(told('anything left')).toMatch(/^\[Now: [^\n]*\n\nanything left$/)
   })
 
   it('stays asked while the service is down, is handed over by a later pass, and is cancelled only once the service says so', async () => {
@@ -464,7 +493,7 @@ describe('the outcome of an interaction', () => {
     expect(readFileSync(join(ws, 'interactions', id, 'changes.json'), 'utf8')).toBe('[{"line":3}]')
 
     const flushed = flush({ ws, by: 'its operator', configFile: config('config.json') })
-    expect(flushed.open.interactions).toEqual([{ id, handler: 'to-file', askedAt: row.askedAt }])
+    expect(flushed.open.interactions).toEqual([{ id, handler: 'to-file', askedAt: row.askedAt, expires: null, route: 'terminal' }])
 
     script.push(answers('read it'))
     const file = join(root, 'outcome.json')
@@ -473,7 +502,7 @@ describe('the outcome of an interaction', () => {
     expect(taken.code, taken.stderr).toBe(0)
     await until(() => readTurns(ws).length === 3)
     const prompt = prompts.at(-1)
-    expect(prompt).toContain(`- interaction ${id}, asked of to-file at ${row.askedAt}, its data in interactions/${id}/`)
+    expect(prompt).toContain(`- interaction ${id}, asked of to-file at ${row.askedAt}, never expiring, its answer going to terminal, its data in interactions/${id}/`)
     expect(prompt).toContain(`Asked of to-file at ${row.askedAt}, submitted 2028-03-02T09:14:40Z.`)
     const messages = JSON.parse(prompt)
     expect(messages[1].content).toMatch(/^\[The conversation was flushed\]/)

@@ -4,6 +4,34 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.78.0] — Added: a turn is told the interactions it still has open
+
+### Added
+
+- A turn of a spore with interactions not yet answered now reads them ahead of its message, beside
+  the `Now:` line: `[Open interactions: …]`, a line each with its id, its handler, when it was
+  asked, when it expires and where its answer goes. Before, a turn learned of them only from a
+  flush's note or by running `$SPORE_INTERACT ls`, so over a long conversation an agent left open
+  one the person had answered by typing, or asked again beside it. A spore with none open is told
+  nothing, and its turns are sent as before. `reference.md` says so; `spore upgrade` brings it to
+  an existing spore.
+
+### Changed
+
+- A flush's note names each open interaction with its expiry and its route too, and `flush()`
+  returns them: `open.interactions` holds `{ id, handler, askedAt, expires, route }`.
+
+## [1.77.0] — Changed: a perennial spore writes down a correction and a rule, not only a decision
+
+### Changed
+
+- The perennial identity named a decision, a preference, a fact and a promise as what to write in
+  `data/memory/`. It now names a rule and a correction too, and ties the writing to the person
+  saying it. Its dream precursor `tidy.cmk` looks for the same things in the transcript, and
+  `reference.md` says when to write a note, where it only said where. `spore upgrade` brings the
+  reference to an existing spore; an existing spore's identity and precursor are its own and stay
+  as they are.
+
 ## [1.76.0] — Fixed: a spore that looks at many pictures no longer outgrows what a provider takes
 
 ### Fixed

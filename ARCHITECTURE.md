@@ -2115,6 +2115,15 @@ Each interaction keeps the protocol version it was made under, and spore accepts
 every version it has created with. A spore deleted meanwhile answers `NOT_A_WORKSPACE`, and the
 handler keeps the result and stops.
 
+**A turn is told what it still has open.** Days may pass between an interaction and the next
+message, the person may answer in the conversation instead of through the handler, and an agent
+that has lost sight of what it asked leaves it open or asks again beside it. So a turn of a spore
+with interactions `asked` or `handed` reads them ahead of its message, beside the `Now:` line and
+kept with the message in the transcript as that line is (`interactionsLine`, `src/core/spore-run.js`):
+each one's id, handler, `askedAt`, `expires` and route. It is the list a flush's note carries, from
+the same function (`openInteractions`, `src/core/spore-dir.js`), so the two cannot disagree. A spore
+with none open is told nothing, so its turns are sent as before.
+
 **The bound is per turn.** `interactions: <n>` grants the socket and bounds what one turn
 creates, supersessions included, since any program the agent runs can reach the socket and a
 shell loop would otherwise create thousands in one call. Across turns nothing more is needed:

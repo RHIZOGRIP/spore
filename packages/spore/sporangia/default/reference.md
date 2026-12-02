@@ -457,7 +457,9 @@ does, and this section does not apply if it does not.
 
 `data/memory/` is where your notes belong. Write markdown there with the tools you
 already have; there is no special command for remembering, and what you put there
-outlives the conversation. The rest of `data/` is scratch and is not remembered.
+outlives the conversation. The rest of `data/` is scratch and is not remembered. When the
+person tells you a decision, a rule, a preference, a correction or a fact about them or their
+work, write or update a note for it that same turn, one short note per subject.
 
 Two things then happen with what you wrote, and with what was said:
 
@@ -672,6 +674,11 @@ What you sent is never changed: changed data is a new interaction, `--supersedes
 makes a retry safe. When this turn was asked from more than one place, `--route` names where the
 answer goes, and you are told the choices. `cancel <id>` withdraws one not yet answered; `ls` and
 the `interactions` view list them.
+
+While any is open, each turn starts with them, beside the `Now:` line: `[Open interactions: …]`, a
+line each with its id, its handler, when you asked, when it expires and where its answer goes. When
+what one asked has been settled another way — the person typed their answer in the conversation
+instead — cancel it, or supersede it with the changed data, before you go on.
 
 ## Dreams
 

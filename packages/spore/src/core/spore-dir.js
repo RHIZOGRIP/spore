@@ -630,6 +630,17 @@ export function interactionsIn (ws, { state = null } = {}) {
                                            ORDER BY state IN ('asked', 'handed') DESC, interactionNo DESC`).all(...(state ? [state] : [])))
 }
 
+/** This spore's interactions no outcome, cancel or supersession has ended, the newest first. */
+export function openInteractions (ws) {
+  return interactionsIn(ws)
+    .filter(one => ['asked', 'handed'].includes(one.state))
+    .map(({ id, handler, askedAt, expires, route }) => ({ id, handler, askedAt, expires, route }))
+}
+
+/** One open interaction as the agent reads it, in a flush's note and ahead of a turn's message. */
+export const openInteractionLine = ({ id, handler, askedAt, expires, route }) =>
+  `- interaction ${id}, asked of ${handler} at ${askedAt}, ${expires ? `open until ${expires}` : 'never expiring'}, its answer going to ${route}, its data in interactions/${id}/`
+
 /** True while something the job's run `run` said is held, or waits unread in the inbox. */
 export function saidUnread (ws, run) {
   const held = heldIn(ws).some(row => {
