@@ -8,6 +8,7 @@ import { CONFINE_BIN, runShell } from '../core/command.js'
 import { contextView, dropIfEmpty, fileRecord, hashFile, INLINE_BUDGET, recorded } from '../core/call-record.js'
 import { isRefusal, refuse } from '../core/refusal.js'
 import { SNIFF_BYTES, sniffImage } from '../core/media.js'
+import { SENT_BYTES, fits, shrink, sizeOf } from '../core/fit-image.js'
 import { NATIVE_DIR } from '../native.js'
 
 async function readHead (absPath, n) {
@@ -308,20 +309,51 @@ export function makeTools (WS, maxOutput, trail, {
         if (looked.count >= images.count) {
           return refuse(`${images.count} image(s) is all this turn may look at — the rest of the work has to happen without another, or in the next turn`)
         }
-        if (looked.bytes + st.size > images.bytes) {
-          return refuse(`${path} is ${st.size} bytes and this turn has ${images.bytes - looked.bytes} of its ${images.bytes} byte image budget left`)
+        let size
+        try {
+          size = await sizeOf(abs)
+        } catch (e) {
+          return refuse(`${path} starts as an image (${mime}) and cannot be read as one — ${e.message}`)
         }
         const call = trail.begin('read')
+        let shown = null
+        if (!fits(size, st.size)) {
+          const copy = trail.autoPath(call, 'shown.jpg')
+          try {
+            shown = { path: relative(WS, copy), ...await shrink(abs, copy) }
+          } catch (e) {
+            trail.abandon(call)
+            return refuse(`${path} is ${size.width}×${size.height} and ${st.size} bytes, too large to show as it is, and making a smaller copy failed — ${e.message}`)
+          }
+          if (shown.bytes > SENT_BYTES) {
+            trail.abandon(call)
+            return refuse(`${path} is still ${shown.bytes} bytes at ${shown.width}×${shown.height}, over the ${SENT_BYTES} a picture may be — crop the part you need into a file of its own and read that`)
+          }
+        }
+        const sent = shown ? shown.bytes : st.size
+        if (looked.bytes + sent > images.bytes) {
+          trail.abandon(call)
+          return refuse(`${path} is ${sent} bytes${shown ? ' as shown' : ''} and this turn has ${images.bytes - looked.bytes} of its ${images.bytes} byte image budget left`)
+        }
         const observed = {
           path: relative(WS, abs),
           bytes: st.size,
           mime,
           hash: await hashFile(abs),
-          ...(given.length ? { ignored: given } : {})
+          ...(given.length ? { ignored: given } : {}),
+          ...(shown
+            ? {
+                width: size.width,
+                height: size.height,
+                shown,
+                note: `you are shown a smaller copy, ${shown.width}×${shown.height}${size.frames > 1 ? `, of the first of its ${size.frames} frames` : ''}; the file is untouched at ${size.width}×${size.height} — to see a detail, crop that part of the file into a new one and read it`
+              }
+            : {})
         }
         looked.count += 1
-        looked.bytes += st.size
-        return recorded(contextView(trail.finish(call, observed)), [{ fileUri: pathToFileURL(abs).href, mimeType: mime }])
+        looked.bytes += sent
+        const part = shown ? { fileUri: pathToFileURL(resolve(WS, shown.path)).href, mimeType: shown.mime } : { fileUri: pathToFileURL(abs).href, mimeType: mime }
+        return recorded(contextView(trail.finish(call, observed)), [part])
       }
       if (unit !== 'lines' && unit !== 'bytes') return refuse(`unit must be lines or bytes — got ${unit}`)
       if (numbered && unit === 'bytes') return refuse('numbered counts lines — it does not apply to a read by bytes')

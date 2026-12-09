@@ -4,6 +4,26 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.79.0] — Changed: a picture too large for a provider is shown as a smaller copy
+
+### Changed
+
+- `read` on a picture over 2000 px on its longer side, or over 3.5 MB, now sends the model a JPEG
+  copy no side over 2000 px in its place. The file is left as it was, so a program can still crop
+  it at full detail; the copy is kept with the call, at `calls/<run>/<call>/shown.jpg`. The call
+  record gains the file's `width` and `height`, what was `shown`, and a `note` telling the agent
+  it saw a reduced copy. Before, the file was sent whole: a scan of several megabytes passed the
+  turn's `images` budget and could be over what a provider takes for one image (Anthropic: 5 MB,
+  and 2000 px a side once a request carries more than 20), which fails that call and every later
+  one replaying it. A picture within both bounds is sent byte for byte, with the record it had.
+- The turn's `images` byte budget counts what was sent, so a large file shown smaller costs the
+  size of its copy.
+- A file that starts as an image and cannot be read as one is refused by `read`, with the reason.
+  Before, it was sent and the provider refused it.
+- The package now depends on `sharp`, which makes the copy. Its prebuilt binaries add about
+  19 MB to an install on each architecture. `reference.md` says how a large picture is shown;
+  `spore upgrade` brings it to an existing spore.
+
 ## [1.78.0] — Added: a turn is told the interactions it still has open
 
 ### Added

@@ -14,6 +14,7 @@ import { closeSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { promisify } from 'node:util'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 
 import { startGate } from './fixtures/model-server.js'
 import { outcome } from '../src/library/watch.js'
@@ -37,9 +38,7 @@ let ws
 let gate
 let mo
 
-// Enough of a PNG for the sniffer; nothing decodes it, and the scripted provider never
-// resolves the URI.
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120)])
+const PNG = await sharp({ create: { width: 8, height: 6, channels: 3, background: '#c03020' } }).png().toBuffer()
 
 // Every process with a descriptor on the file; one that exits mid-scan is skipped.
 const holdersOf = (path) => readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(pid => {
@@ -471,6 +470,24 @@ describe('a confined turn', () => {
     expect(turn.deliverables[0].mime).toBe('text/markdown')
 
     expect(outcome(ws).deliverables.map(f => f.path)).toEqual(paths)
+  })
+
+  it('shows a picture too large as a smaller copy, made inside the confinement', async () => {
+    mkdirSync(resolve(ws, 'data'), { recursive: true })
+    const scan = await sharp({ create: { width: 2600, height: 1300, channels: 3, background: '#c03020' } }).png().toBuffer()
+    writeFileSync(resolve(ws, 'data/scan.png'), scan)
+
+    await start(async (input, round) => round === 0
+      ? calls('read', { path: 'data/scan.png' })
+      : answers('a red sheet'))
+
+    const result = await spore('what is in data/scan.png')
+    expect(result.code, result.stderr).toBe(0)
+    const [part] = imageParts(mo.seen[1])
+    expect(part.mimeType).toBe('image/jpeg')
+    const sent = await sharp(Buffer.from(part.fileUri.replace('data:image/jpeg;base64,', ''), 'base64')).metadata()
+    expect([sent.format, sent.width, sent.height]).toEqual(['jpeg', 2000, 1000])
+    expect(readFileSync(resolve(ws, 'data/scan.png'))).toEqual(scan)
   })
 
   it('refuses to look when the definition grants no images', async () => {

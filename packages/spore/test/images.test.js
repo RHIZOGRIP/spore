@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 
 import { sniffImage, takesNoImages } from '../src/core/media.js'
 import { parseDefinition, sizeBytes } from '../src/delegation/definition.js'
@@ -21,6 +22,11 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64)])
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(64)])
 const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(64)])
+
+const picture = (width, height, { noise = false } = {}) => sharp({
+  create: { width, height, channels: 3, background: '#c03020', ...(noise ? { noise: { type: 'gaussian', mean: 128, sigma: 60 } } : {}) }
+}).png().toBuffer()
+const SHOT = await picture(8, 6)
 
 const tools = (opts) => shownToModel(makeTools(WS, 50000, createCallTrail(WS, { runId: 'img', state: hostState(WS) }), opts).fns)
 
@@ -52,7 +58,7 @@ describe('what a file is, from its bytes', () => {
   })
 
   it('ignores the name, because a downloaded file is named by its URL', async () => {
-    writeFileSync(resolve(WS, 'data/thing.txt'), PNG)
+    writeFileSync(resolve(WS, 'data/thing.txt'), SHOT)
     const read = tools({ images: { count: 4, bytes: 1_000_000 } }).read
     const result = await read({ path: 'data/thing.txt' })
     expect(result.images?.[0].mimeType).toBe('image/png')
@@ -61,7 +67,7 @@ describe('what a file is, from its bytes', () => {
 
 describe('read returns the picture', () => {
   it('comes back as an image part beside the record, not as text', async () => {
-    writeFileSync(resolve(WS, 'data/shot.png'), PNG)
+    writeFileSync(resolve(WS, 'data/shot.png'), SHOT)
     const read = tools({ images: { count: 4, bytes: 1_000_000 } }).read
 
     const result = await read({ path: 'data/shot.png' })
@@ -73,14 +79,14 @@ describe('read returns the picture', () => {
   })
 
   it('refuses when the definition grants no images, and says which line is missing', async () => {
-    writeFileSync(resolve(WS, 'data/shot.png'), PNG)
+    writeFileSync(resolve(WS, 'data/shot.png'), SHOT)
     const result = await tools({}).read({ path: 'data/shot.png' })
     expect(result).toMatch(/not granted images/)
     expect(result).toMatch(/images: \[count, size\]/)
   })
 
   it('refuses when the model takes no images, naming the model', async () => {
-    writeFileSync(resolve(WS, 'data/shot.png'), PNG)
+    writeFileSync(resolve(WS, 'data/shot.png'), SHOT)
     const result = await tools({ images: { count: 4, bytes: 1_000_000 }, blind: 'acme/text-only' }).read({ path: 'data/shot.png' })
     expect(result).toMatch(/acme\/text-only takes no images/)
   })
@@ -93,7 +99,7 @@ describe('read returns the picture', () => {
   })
 
   it('comes back whole whatever slice is asked for, and the record says what was ignored', async () => {
-    writeFileSync(resolve(WS, 'data/shot.png'), PNG)
+    writeFileSync(resolve(WS, 'data/shot.png'), SHOT)
     const read = tools({ images: { count: 4, bytes: 1_000_000 } }).read
     const sliced = await read({ path: 'data/shot.png', offset: 1, length: 1, encoding: 'utf-8', unit: 'lines' })
     expect(sliced.images).toHaveLength(1)
@@ -114,7 +120,7 @@ describe('read returns the picture', () => {
 
 describe('the cap is per turn, and both halves of it bite', () => {
   it('stops at the count, naming what is left to do', async () => {
-    for (const n of [1, 2, 3]) writeFileSync(resolve(WS, `data/${n}.png`), PNG)
+    for (const n of [1, 2, 3]) writeFileSync(resolve(WS, `data/${n}.png`), SHOT)
     const read = tools({ images: { count: 2, bytes: 1_000_000 } }).read
 
     expect((await read({ path: 'data/1.png' })).images).toHaveLength(1)
@@ -123,21 +129,91 @@ describe('the cap is per turn, and both halves of it bite', () => {
   })
 
   it('stops at the bytes, saying how much budget is left', async () => {
-    writeFileSync(resolve(WS, 'data/a.png'), PNG)
-    writeFileSync(resolve(WS, 'data/b.png'), PNG)
-    const read = tools({ images: { count: 10, bytes: PNG.length + 1 } }).read
+    writeFileSync(resolve(WS, 'data/a.png'), SHOT)
+    writeFileSync(resolve(WS, 'data/b.png'), SHOT)
+    const read = tools({ images: { count: 10, bytes: SHOT.length + 1 } }).read
 
     expect((await read({ path: 'data/a.png' })).images).toHaveLength(1)
     expect(await read({ path: 'data/b.png' })).toMatch(/byte image budget left/)
   })
 
   it('counts nothing against a turn that was refused', async () => {
-    writeFileSync(resolve(WS, 'data/big.png'), Buffer.concat([PNG, Buffer.alloc(16)]))
-    writeFileSync(resolve(WS, 'data/ok.png'), Buffer.concat([PNG.subarray(0, 8), Buffer.alloc(2)]))
-    const read = tools({ images: { count: 1, bytes: PNG.length } }).read
+    const big = await picture(400, 300)
+    writeFileSync(resolve(WS, 'data/big.png'), big)
+    writeFileSync(resolve(WS, 'data/ok.png'), SHOT)
+    const read = tools({ images: { count: 1, bytes: big.length - 1 } }).read
 
     expect(await read({ path: 'data/big.png' })).toMatch(/byte image budget left/)
     expect((await read({ path: 'data/ok.png' })).images).toHaveLength(1)
+  })
+})
+
+describe('a picture too large is shown smaller', () => {
+  const grant = { images: { count: 4, bytes: 10_000_000 } }
+
+  it('sends the file itself when it is within the bound, and says nothing more', async () => {
+    writeFileSync(resolve(WS, 'data/page.png'), await picture(2000, 1400))
+    const result = await tools(grant).read({ path: 'data/page.png' })
+    expect(fileURLToPath(result.images[0].fileUri)).toBe(resolve(WS, 'data/page.png'))
+    expect(result.images[0].mimeType).toBe('image/png')
+    const record = JSON.parse(result.content)
+    expect(record.shown).toBeUndefined()
+    expect(record.note).toBeUndefined()
+    expect(record.width).toBeUndefined()
+  })
+
+  it('sends a JPEG copy no side over the bound, kept with the call, and leaves the file as it was', async () => {
+    const scan = await picture(2600, 1300)
+    writeFileSync(resolve(WS, 'data/scan.png'), scan)
+    const result = await tools(grant).read({ path: 'data/scan.png' })
+
+    const copy = fileURLToPath(result.images[0].fileUri)
+    expect(copy).toBe(resolve(WS, 'calls/img/0001/shown.jpg'))
+    expect(result.images[0].mimeType).toBe('image/jpeg')
+    const made = await sharp(copy).metadata()
+    expect([made.format, made.width, made.height]).toEqual(['jpeg', 2000, 1000])
+    expect(readFileSync(resolve(WS, 'data/scan.png'))).toEqual(scan)
+
+    const record = JSON.parse(result.content)
+    expect(record).toMatchObject({
+      path: 'data/scan.png',
+      bytes: scan.length,
+      mime: 'image/png',
+      width: 2600,
+      height: 1300,
+      shown: { path: 'calls/img/0001/shown.jpg', width: 2000, height: 1000, bytes: readFileSync(copy).length, mime: 'image/jpeg' }
+    })
+    expect(record.note).toMatch(/smaller copy, 2000×1000; the file is untouched at 2600×1300/)
+  })
+
+  it('counts against the turn what was sent, not what the file weighs', async () => {
+    const scan = await picture(2100, 200, { noise: true })
+    writeFileSync(resolve(WS, 'data/scan.png'), scan)
+    const read = tools({ images: { count: 4, bytes: scan.length } }).read
+
+    const first = JSON.parse((await read({ path: 'data/scan.png' })).content)
+    expect(first.shown.bytes).toBeLessThan(scan.length / 2)
+    expect((await read({ path: 'data/scan.png' })).images).toHaveLength(1)
+  })
+
+  it('refuses a copy the turn has no budget left for, and leaves no call behind', async () => {
+    writeFileSync(resolve(WS, 'data/scan.png'), await picture(2100, 200, { noise: true }))
+    const result = await tools({ images: { count: 4, bytes: 1000 } }).read({ path: 'data/scan.png' })
+    expect(result).toMatch(/bytes as shown and this turn has 1000 of its 1000 byte image budget left/)
+    expect(existsSync(resolve(WS, 'calls/img/0001'))).toBe(false)
+  })
+
+  it('shows the first frame of an animation, and says so', async () => {
+    const frame = (background) => sharp({ create: { width: 2400, height: 300, channels: 3, background } }).png().toBuffer()
+    const animation = await sharp([await frame('#ff0000'), await frame('#0000ff')], { join: { animated: true } }).gif().toBuffer()
+    writeFileSync(resolve(WS, 'data/loop.gif'), animation)
+    const record = JSON.parse((await tools(grant).read({ path: 'data/loop.gif' })).content)
+    expect(record.note).toMatch(/smaller copy, 2000×250, of the first of its 2 frames/)
+  })
+
+  it('refuses a file that starts as an image and is not one', async () => {
+    writeFileSync(resolve(WS, 'data/broken.png'), PNG)
+    expect(await tools(grant).read({ path: 'data/broken.png' })).toMatch(/starts as an image \(image\/png\) and cannot be read as one/)
   })
 })
 

@@ -164,7 +164,13 @@ made with a program is something you can see. The file type is read from the byt
 name, so an extension that is wrong or missing does not matter.
 
 An image comes back whole: `offset` and `length` slice text, and on an image the record lists
-them under `ignored`. How many you may look at in one turn, and their total size, are in
+them under `ignored`. A picture over 2000 px on its longer side, or over 3.5 MB, is shown to you
+as a smaller copy, and its record says so: `width` and `height` are the file's, `shown` is what
+you were given, and `note` repeats it. The file itself is untouched. So when small print or a
+detail matters, crop that part of the file into a new file with a program and read the crop — a
+copy scaled down is not the page. An animation is shown as its first frame.
+
+How many you may look at in one turn, and their total size as shown, are in
 `spore.cmk` as `images: [count, size]` — when that line is absent this workspace cannot look at anything
 and `read` says so rather than failing obscurely. A model that takes no images cannot look
 either, whatever the line says: `read` refuses and names the model, and a picture looked at

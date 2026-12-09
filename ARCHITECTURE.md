@@ -183,6 +183,31 @@ An entry that lists no input formats, or a model with no entry, says nothing (`t
 lists `image` ends the same way, with the provider refusing the call and every later one until
 the entry is corrected.
 
+### A picture too large is shown smaller
+
+A provider bounds each image it takes, and the tightest bound among them is Anthropic's: 5 MB, and
+2000 px a side once a request carries more than 20 images, which a replayed transcript reaches. A
+picture over a bound fails the call, and every later call, since it replays. So `read` holds one
+bound for every provider (`src/core/fit-image.js`): 2000 px on the longer side and 3.5 MB, the
+second under 5 MB whether a provider measures the file or its base64 form. One bound rather than
+one per provider, because the catalog records none and the transcript must replay after a model
+switch.
+
+A picture within it is sent as the file it is. One over it is sent as a JPEG copy no side over
+2000 px, made with `sharp`, and **the file is not touched**: what the agent downloaded or was sent
+keeps its full detail for a program to crop. The copy is the call's, at
+`calls/<run>/<call>/shown.jpg`, because a picture replays by its path: it has to be a file, inside
+the workspace that `MOHDEL_MEDIA_ROOTS` names, and it goes when `retain` drops its run, after which
+the transcript replays the note any lost picture leaves. The record keeps the file's own `bytes`
+and `hash`, and adds its `width` and `height`, what was `shown`, and a `note` saying a smaller
+copy was shown — a model that takes a reduced page for the page reads small print wrongly and
+does not know to look closer. An animation is shown as its first frame, and the note says so.
+
+The turn's byte budget counts what was sent. `sharp` is a dependency of the package for this
+alone, read in the agent's own process; that an agent's programs may import it is still the
+images plugin's to offer. A file that starts as an image and does not decode is refused here,
+since no provider would take it either.
+
 ### Two guards on an image path
 
 A `file://` image is resolved on the supervisor's side, which holds the provider keys. An agent
