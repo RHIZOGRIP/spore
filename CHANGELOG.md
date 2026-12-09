@@ -23,6 +23,8 @@ All notable changes to this project are documented here. Format follows
 - The package now depends on `sharp`, which makes the copy. Its prebuilt binaries add about
   19 MB to an install on each architecture. `reference.md` says how a large picture is shown;
   `spore upgrade` brings it to an existing spore.
+- mohdel `4.13.0` → `4.13.3`, which only raises its own dependencies (the provider SDKs, `undici`,
+  `jose`).
 
 ## [1.78.0] — Added: a turn is told the interactions it still has open
 
