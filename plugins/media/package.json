@@ -1,0 +1,48 @@
+{
+  "name": "@rhizogrip/spore-plugin-media",
+  "version": "0.1.0",
+  "description": "Audio and video for spores: ffmpeg and ffprobe, checked to be on the machine",
+  "author": {
+    "name": "Christophe Le Bars",
+    "email": "clb@toort.net"
+  },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RHIZOGRIP/spore.git",
+    "directory": "plugins/media"
+  },
+  "homepage": "https://rhizogrip.com/plugins",
+  "files": [
+    "reference.md",
+    "README.md",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "spore": {
+    "works": "^1",
+    "needs": [
+      "ffmpeg",
+      "ffprobe"
+    ],
+    "reference": "reference.md"
+  },
+  "release-it": {
+    "git": {
+      "requireBranch": "main",
+      "commitMessage": "release: plugin-media v${version}",
+      "tagName": "plugin-media-v${version}",
+      "requireUpstream": false,
+      "push": true
+    },
+    "npm": {
+      "publish": false
+    },
+    "github": {
+      "release": false
+    }
+  },
+  "license": "Apache-2.0"
+}

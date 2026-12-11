@@ -20,6 +20,9 @@
   ],
   "spore": {
     "works": "^1",
+    "needs": [
+      "ssh"
+    ],
     "settings": {
       "socket": "text"
     },

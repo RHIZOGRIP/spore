@@ -33,7 +33,7 @@ const SPORE_PACKAGE = JSON.parse(readFileSync(join(SPORE_ROOT, 'package.json'), 
 
 const PREFIX = 'spore-plugin-'
 export const PLUGIN_READS = 'SPORE_PLUGIN_READS'
-const MANIFEST_FIELDS = ['works', 'settings', 'options', 'programs', 'describe', 'env', 'contain', 'modules', 'sources', 'reference', 'precursors', 'services']
+const MANIFEST_FIELDS = ['works', 'settings', 'options', 'programs', 'describe', 'env', 'contain', 'modules', 'needs', 'sources', 'reference', 'precursors', 'services']
 const CONTAIN_FIELDS = ['hide', 'keep', 'missing']
 const SERVICE_FIELDS = ['what', 'program', 'instances', 'check']
 const SERVICE_NAME = /^[a-z][a-z0-9-]*$/
@@ -42,6 +42,7 @@ const PLACEHOLDERS = ['name', 'ws', 'data', 'sockets']
 const PLACEHOLDER = /\{([^{}]*)\}/g
 const OPTION_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/
 const OPTION_VALUE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+const NEED_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -249,6 +250,7 @@ export function checkPlugin (found, settings = null) {
   const contain = checkContain(manifest.contain, known, refuse)
 
   const modules = checkModules(pkg, manifest.modules ?? [], found, refuse)
+  const needs = checkNeeds(manifest.needs ?? [], found, refuse)
   const sources = checkSources(manifest.sources ?? {}, refuse)
 
   const reference = manifest.reference === undefined ? null : inside(found, manifest.reference, refuse)
@@ -268,7 +270,7 @@ export function checkPlugin (found, settings = null) {
   const services = checkServices(found, manifest.services ?? {}, refuse)
   const describe = checkDescribe(found, manifest.describe ?? [], Object.keys(programs), refuse)
 
-  return { name: found.name, package: found.package, version: pkg.version, dir: found.dir, range, kinds, settings, options, programs, describe, env, contain, modules, sources, reference, precursors, reads, services }
+  return { name: found.name, package: found.package, version: pkg.version, dir: found.dir, range, kinds, settings, options, programs, describe, env, contain, modules, needs, sources, reference, precursors, reads, services }
 }
 
 /** A program's path with `{arch}` filled as Node names this machine's, x64 or arm64: the one placeholder a program takes. */
@@ -380,6 +382,46 @@ function checkModules (pkg, declared, found, refuse) {
     modules[name] = realpathSync(installedFrom(found.dir, name))
   }
   return modules
+}
+
+const executable = (path) => {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Programs of the machine the plugin's reference tells an agent to run, each by where the agent's
+ * `PATH` finds it: one the machine lacks, or keeps where no sandbox reads, refuses the plugin.
+ */
+function checkNeeds (declared, found, refuse) {
+  if (!Array.isArray(declared) || !declared.every(name => typeof name === 'string' && NEED_NAME.test(name)) || new Set(declared).size !== declared.length) {
+    throw refuse('has needs that are not a list of program names', 'needs names each program of the machine an agent runs for it, once, by the name it is run under, as ["qpdf"]')
+  }
+  const path = native.agentPath(process.env.SPORE_PATH, process.execPath).split(':')
+  const granted = systemReadPaths().filter(dir => existsSync(dir)).map(dir => realpathSync(dir))
+  const needs = {}
+  for (const name of declared) {
+    const at = path.map(dir => join(dir, name)).find(executable)
+    if (!at) {
+      throw new SporeError(`plugin ${found.name} needs ${name}, which this machine does not have`, {
+        type: 'PLUGIN_NEED_MISSING',
+        detail: `install it where an agent finds its programs — ${path.join(', ')} — then spore plugin allow ${found.name}`
+      })
+    }
+    if (!granted.some(dir => within(realpathSync(at), dir))) {
+      throw new SporeError(`plugin ${found.name} needs ${name}, which is at ${realpathSync(at)}, where no sandbox reads`, {
+        type: 'PLUGIN_NEED_MISSING',
+        detail: `an agent runs what its sandbox reads — ${granted.join(', ')}`
+      })
+    }
+    needs[name] = at
+  }
+  return needs
 }
 
 /**
@@ -692,6 +734,7 @@ const describe = (plugin) => ({
   contain: plugin.contain,
   reference: plugin.reference,
   modules: Object.keys(plugin.modules),
+  needs: plugin.needs,
   sources: Object.keys(plugin.sources),
   secrets: secretsIn(plugin.sources),
   precursors: plugin.precursors.map(p => p.name),

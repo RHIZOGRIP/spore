@@ -185,6 +185,7 @@ The details are in [SECURITY.md](SECURITY.md).
 | [`@rhizogrip/spore-plugin-console`](plugins/console) | your spores behind a console a program talks to, over loopback HTTP, as a service | [README](plugins/console/README.md) |
 | [`@rhizogrip/spore-plugin-discord`](plugins/discord) | people and spores in one Discord channel, as a service | [README](plugins/discord/README.md) |
 | [`@rhizogrip/spore-plugin-documents`](plugins/documents) | xlsx, docx, pptx, odt and PDF, for the programs an agent writes | [README](plugins/documents/README.md) |
+| [`@rhizogrip/spore-plugin-media`](plugins/media) | `ffmpeg` and `ffprobe` of the machine, with a reference for the agent | [README](plugins/media/README.md) |
 | [`@rhizogrip/spore-plugin-images`](plugins/images) | `sharp`, for the programs an agent writes | [README](plugins/images/README.md) |
 | [`@rhizogrip/spore-plugin-mcp`](plugins/mcp) | MCP servers' tools, as a program the agent runs | [README](plugins/mcp/README.md) |
 | [`@rhizogrip/spore-plugin-slack`](plugins/slack) | your spores in Slack direct messages and channels, as a service | [README](plugins/slack/README.md) |

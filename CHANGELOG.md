@@ -4,6 +4,27 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.80.0] — Added: a plugin names the programs of the machine it needs
+
+### Added
+
+- A plugin's manifest takes `needs`, the programs of the machine its reference tells the agent to
+  run, as `"needs": ["qpdf"]`. Spore installs nothing: it looks each name up on the `PATH` an agent
+  is given and refuses the plugin with `PLUGIN_NEED_MISSING` where one is absent, or kept where no
+  sandbox reads. The lookup is part of the plugin's check, so it is made at `spore plugin allow`
+  and at the start of every turn; it runs nothing. `spore plugin show` lists each program with
+  where it was found. `docs/plugins.md` §`needs`.
+- The documents plugin needs `qpdf`, `pdftotext` and `pdftoppm`, and its reference shows the agent
+  how to split, merge, rotate and unlock a PDF, get its text as laid out, and render a page as a
+  picture, which is how a scanned PDF is read. The plugin is refused on a machine without them
+  (`apt install qpdf poppler-utils`).
+- A media plugin, `@rhizogrip/spore-plugin-media`: it needs `ffmpeg` and `ffprobe` and gives the
+  agent a reference to them, nothing else (`apt install ffmpeg`).
+- The ssh plugin needs `ssh`, which its wrapper always ran: a machine without it is now refused
+  when the plugin is allowed, where before the agent's first call failed.
+- These three plugins need this spore or a later one: an earlier spore refuses them, naming
+  `needs` as a manifest field it does not know.
+
 ## [1.79.0] — Changed: a picture too large for a provider is shown as a smaller copy
 
 ### Changed

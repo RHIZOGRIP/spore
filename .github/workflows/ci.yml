@@ -36,6 +36,9 @@ jobs:
           grep -qw landlock /sys/kernel/security/lsm || { echo "::error::Landlock is not enabled: $(cat /sys/kernel/security/lsm)"; exit 1; }
           node -e "const v = require('node:sqlite').DatabaseSync; const db = new v(':memory:'); console.log('node', process.version, 'sqlite', db.prepare('select sqlite_version() v').get().v)"
 
+      - name: Install the programs plugins need of the machine
+        run: sudo apt-get install --yes --no-install-recommends qpdf poppler-utils ffmpeg openssh-client
+
       # Dependencies' install scripts stay off; the build is spore's own.
       - run: npm ci --ignore-scripts
       - run: npm run build

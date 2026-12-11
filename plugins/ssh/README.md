@@ -11,7 +11,9 @@ npm i -g @rhizogrip/spore-plugin-ssh
 spore plugin allow ssh socket=/run/user/$(id -u)/spore-ssh-agent.socket
 ```
 
-The socket is the one `spore service define ssh-agent` sets up, below; it prints this line.
+The socket is the one `spore service define ssh-agent` sets up, below; it prints this line. The
+machine must have `ssh` (`apt install openssh-client`): without it the plugin is refused, naming
+it. It needs spore 1.79 or later.
 
 A spore uses it once its `spore.cmk` says `plugins: [ssh]`. Its agent is given `SSH_AUTH_SOCK`,
 pointing at the agent below, and `$SPORE_SSH` — also `GIT_SSH`, so git uses it — an `ssh` that

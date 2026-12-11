@@ -19,6 +19,7 @@ and, for services, `packages/spore-cli/src/services.js`.
 | variables | `env` | more variables in the agent's environment, filled per spore |
 | sources | `sources` | endpoints the runner calls for the agent through `$SPORE_SOURCE`, granted with the plugin |
 | libraries | `modules` | links in `<ws>/node_modules/` that the agent's own programs import by name |
+| programs of the machine | `needs` | nothing new: the plugin is refused on a machine that lacks one, so its reference can tell the agent to run them |
 | a reference | `reference` | `plugins/<name>.md` in the workspace, listed in the agent's system prompt |
 | precursors | `precursors` | files copied into `precursors/`, which the spore spawns cells from |
 | services | `services` | programs the host runs under systemd, outside every sandbox |
@@ -66,6 +67,7 @@ runs none of the plugin's code.
 | `env` | `{ "<VARIABLE>": "<text>" }` | optional | text with `{placeholders}` |
 | `contain` | `{ "hide", "keep"?, "missing"? }` | optional | text with `{placeholders}`: a directory of the host a contained spore sees nothing of, or only one directory of |
 | `modules` | `["<dependency>", …]` | optional | each in `dependencies`, none provisioned |
+| `needs` | `["<program>", …]` | optional | each a program the machine has, where an agent finds and reads it |
 | `sources` | `{ "<source>": { "url": …, … } }` | optional | as `sources.json` describes a source |
 | `reference` | `"<path>"` | optional | one file in the plugin |
 | `precursors` | `"<path>"` | optional | a directory in the plugin |
@@ -81,6 +83,7 @@ starts, when `spore define` makes such a spore, by `spore plugin ls` and `spore 
 | `PLUGIN_AMBIGUOUS` | two packages answer to it |
 | `PLUGIN_INVALID` | the manifest or a file it names breaks a rule on this page |
 | `PLUGIN_INCOMPATIBLE` | the installed `@rhizogrip/spore` is outside `works` |
+| `PLUGIN_NEED_MISSING` | the machine lacks a program in `needs`, or keeps it where no sandbox reads |
 | `PLUGIN_SETTING_UNKNOWN` | the operator gives a setting the manifest does not declare |
 | `PLUGIN_SETTING_MISSING` | a declared setting has no value |
 | `PLUGIN_SETTING_INVALID` | a value is not of its kind, or a pair is not `key=value` |
@@ -129,6 +132,7 @@ A plugin using every key:
       "LEDGER_SOCKET": "{sockets}/ledger"
     },
     "modules": ["ledger-math"],
+    "needs": ["qpdf"],
     "sources": {
       "ledger": {
         "url": "https://ledger.example.org/api/v1/",
@@ -437,6 +441,32 @@ beside the provisioned ones. A link no plugin the spore uses offers any more is 
 there that is not a link is left alone, and no link is made over it. A cell is given none of them.
 Two plugins one spore uses that offer one module are refused together (`PLUGIN_CONFLICT`).
 
+## `needs`
+
+```json
+"spore": { "needs": ["qpdf"], "reference": "reference.md" }
+```
+
+Programs the machine must have for the plugin to be of use: the ones its reference tells the agent
+to run, which no npm package brings. Each entry is the name the program is run under — letters,
+digits, `.`, `_`, `+` and `-`, never a path — listed once.
+
+Spore installs nothing. It looks each name up on the `PATH` an agent is given — the directory of
+the node spore runs on, then the operator's `SPORE_PATH` or `/usr/local/bin:/usr/bin:/bin` — and
+refuses the plugin with `PLUGIN_NEED_MISSING` when no executable file answers, or when the one that
+does is outside what every sandbox reads (`/usr`, `/bin` and the like), since the agent could not
+run it. The lookup is made with every check of the plugin, so a program removed after the plugin
+was allowed refuses the next turn before anything is said. It reads the file's entry and never runs
+the program: a version the reference depends on is the README's to state.
+
+Name the executable, not the package that brings it: `pdftotext` comes from `poppler-utils` on
+Debian and from other packages elsewhere. The README tells the operator what to install;
+`spore plugin show <name>` lists each program with where it was found.
+
+`needs` grants nothing. A program on the agent's `PATH` is one any spore on the machine can run,
+plugin or not, and so can a cell; what the plugin adds is the reference, and the refusal on a
+machine where the reference would be wrong.
+
 ## The reference
 
 ```json
@@ -612,6 +642,7 @@ The plugins in this repository are the examples:
 | `plugins/ssh` | a `text` setting naming a socket |
 | `plugins/sluice` | `contain`: each spore shown only its own socket of a directory of them |
 | `plugins/documents`, `plugins/images` | `modules`, with nothing for the agent to run |
+| `plugins/media` | `needs` and a reference, with nothing in the package but those |
 | `plugins/mcp` | a program, with dependencies of its own |
 | `plugins/telegram` | a service with instances, and nothing else |
 | `plugins/discord` | a service with instances, beside a program and a source |

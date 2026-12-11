@@ -628,7 +628,7 @@ is checked, not at the agent's first call.
 spore versions it works with; settings the host supplies and options each spore chooses — a
 setting is the machine's, an option the spore's; programs the agent runs, and how a call of each
 is shown ([§Describing a call](#describing-a-call)); variables, importable modules, sources, a
-reference, precursors and services. Every key, its shape and its refusals are in
+reference, precursors and services; and the programs of the machine it needs. Every key, its shape and its refusals are in
 [docs/plugins.md](docs/plugins.md), the guide for a plugin's author.
 
 The core reads the manifest and runs none of the plugin's code of its own accord — there is no
@@ -639,8 +639,18 @@ a plugin's programs to the spore's turns, `prepare:` one of them to a step on it
 either without the other. A plugin is the unit of that choice, so what a spore must be able to
 take apart ships as separate plugins.
 
+**A program of the machine is needed, never brought.** What a machine can do varies with what is
+installed on it, and a reference that tells an agent to run `qpdf` is wrong where there is none.
+`needs` names such programs, and the check looks each up on the `PATH` an agent is given, inside
+what every sandbox reads: a plugin whose need is absent is refused, at `allow` and at the start of
+every turn, since the same check runs at both. The alternative, giving the reference only where the
+program is found, would have one definition behave differently from machine to machine with nothing
+said. The lookup reads a directory entry and runs nothing, so it costs a turn nothing a model call
+would notice; a version is not checked, since that would run the program at every turn. Spore
+installs nothing: what a machine has is its operator's, or its image's.
+
 **Allowed on the machine, used by a spore.** Allowing a plugin checks it — the manifest, the
-`works` range, every program executable and inside the grant, every setting declared and of its
+`works` range, every program executable and inside the grant, every needed program on the machine, every setting declared and of its
 kind, every precursor parsing and named as its file — and records it under `plugins` in
 `config.json` with the version and the directory of the copy it checked. `send` holds a turn to
 that copy: a plugin whose version or directory changed since is refused (`PLUGIN_CHANGED`) until it

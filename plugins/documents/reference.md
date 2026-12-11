@@ -1,11 +1,12 @@
-# documents — `exceljs`, `mammoth`, `officeparser`, `pdf-parse`, `pptxgenjs`
+# documents — `exceljs`, `mammoth`, `officeparser`, `pdf-parse`, `pptxgenjs`, and `qpdf`, `pdftotext`, `pdftoppm`
 
 Your programs can import these by name, no path, to read the documents work arrives in — xlsx,
-docx, pptx, odt and PDF — and to write a spreadsheet or a slide deck. Run the program with `exec` or `wsexec` like any other. Each example
+docx, pptx, odt and PDF — and to write a spreadsheet or a slide deck. Run the program with `exec` or `wsexec` like any other. The last three, `qpdf`, `pdftotext` and `pdftoppm`, are
+commands of this machine, not libraries. Each example
 below is run by the plugin's own tests, against these versions, and the output shown is the
 output you get.
 
-A cell is not given them: plugins are the root spore's alone.
+A cell is not given the libraries: plugins are the root spore's alone.
 
 ### `exceljs` — read and write xlsx
 
@@ -89,3 +90,42 @@ console.log(JSON.stringify({ file, written: statSync(file).size > 0 }))
 
 Positions and sizes are inches; `LAYOUT_WIDE` is 13.33 × 7.5. `writeFile` resolves to the path
 it wrote. A slide also takes `addImage({ path, x, y, w, h })` and `addShape`.
+
+### `qpdf` — split, merge, rotate and unlock a PDF
+
+```sh
+qpdf --empty --pages data/invoice.pdf data/invoice.pdf -- data/twice.pdf
+qpdf --show-npages data/twice.pdf
+qpdf data/twice.pdf --pages . 2 -- data/second.pdf
+qpdf --show-npages data/second.pdf
+```
+```
+2
+1
+```
+
+A command, run with `exec`: it changes how a PDF is put together and never what a page says, so
+text still comes out through `pdf-parse`. `--pages <file> <range> … --` takes pages from any
+number of files, `.` being the input; a range is `1-3,7`, `z` the last page, `r1` the last
+counted from the end. `--rotate=+90:2-4` turns pages, `--decrypt` with `--password=<p>` writes
+an unlocked copy, and `--is-encrypted` answers by its exit code, 0 for yes and 2 for no. Exit 3
+means done, with warnings on stderr about a file it had to repair; 2 means it failed.
+
+### `pdftotext`, `pdftoppm` — a PDF's text as laid out, and a page as a picture
+
+```sh
+pdftoppm -png -r 100 -f 1 -l 1 -singlefile data/invoice.pdf data/page
+ls data/page.png
+pdftotext -layout data/invoice.pdf -
+```
+```
+data/page.png
+Invoice 42 total 118.30
+```
+
+Commands, run with `exec`. `pdftotext -layout` keeps columns and tables side by side where
+`pdf-parse` gives one run of text; `-f` and `-l` name the first and last page, and `-` writes to
+stdout, each page ended by a form feed (`\f`). A PDF that gives no text is a scan: render its pages with `pdftoppm` and `read` each
+picture. `-r` is dots per inch, 100 to 150 being enough to read a page; `-singlefile` writes
+`<name>.png` for one page, and without it each page is `<name>-<n>.png`, `<n>` padded to the
+width of the page count.

@@ -1383,13 +1383,13 @@ Every installed plugin, `{ name, package, version, dir, allowed, settings, probl
 
 ```
 showPlugin(name, { configFile, roots })
-→ { name, package, version, dir, works, settings, programs, env, reference, modules, sources,
+→ { name, package, version, dir, works, settings, programs, env, reference, modules, needs, sources,
     secrets, precursors, reads, services, allowed, configured }
 ```
 
 One plugin, checked: what its manifest declares, the environment variables its sources want
 (`secrets`), and the host's settings for it (`configured`). Throws `PLUGIN_NOT_INSTALLED`,
-`PLUGIN_AMBIGUOUS`, `PLUGIN_INVALID`, `PLUGIN_INCOMPATIBLE`, `PLUGIN_CHANGED`.
+`PLUGIN_AMBIGUOUS`, `PLUGIN_INVALID`, `PLUGIN_INCOMPATIBLE`, `PLUGIN_NEED_MISSING`, `PLUGIN_CHANGED`.
 
 ### `allowPlugin`
 

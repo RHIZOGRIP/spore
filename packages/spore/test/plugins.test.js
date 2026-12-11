@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -391,6 +391,51 @@ describe('libraries a plugin offers', () => {
     useIn(WS, ['pics', 'more'])
     const config = { plugins: { pics: allowed('pics'), more: allowed('more') } }
     expect(refusal(() => preparePlugins(WS, { config, roots }))).toMatchObject({ type: 'PLUGIN_CONFLICT', message: 'plugins pics and more both offer pixels' })
+  })
+})
+
+describe('programs of the machine a plugin needs', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('are found where an agent finds its programs, and shown with the plugin', () => {
+    const found = plugin('spore-plugin-shell', { needs: ['sh'] })
+    const at = checkPlugin(found).needs.sh
+    expect(at).toMatch(/\/sh$/)
+    expect(native.agentPath(undefined, process.execPath).split(':')).toContain(dirname(at))
+    expect(showPlugin('shell', { configFile: CONFIG, roots }).needs).toEqual({ sh: at })
+    expect(checkPlugin(plugin('spore-plugin-plain', {})).needs).toEqual({})
+  })
+
+  it('refuse the plugin on a machine that lacks one, when it is allowed and at each turn', () => {
+    plugin('spore-plugin-absent', { needs: ['sh', 'no-such-program-here'] })
+    const err = refusal(() => allowPlugin('absent', [], { configFile: CONFIG, roots }))
+    expect(err.type).toBe('PLUGIN_NEED_MISSING')
+    expect(err.message).toBe('plugin absent needs no-such-program-here, which this machine does not have')
+    expect(readConfig(CONFIG).plugins).toBeUndefined()
+
+    plugin('spore-plugin-shell', { needs: ['sh'] })
+    allowPlugin('shell', [], { configFile: CONFIG, roots })
+    useIn(WS, ['shell', 'absent'])
+    const config = { plugins: { ...readConfig(CONFIG).plugins, absent: allowed('absent') } }
+    expect(refusal(() => preparePlugins(WS, { config, roots })).type).toBe('PLUGIN_NEED_MISSING')
+    useIn(WS, ['shell'])
+    expect(preparePlugins(WS, { config, roots }).plugins.map(p => p.name)).toEqual(['shell'])
+  })
+
+  it('refuse one kept where no sandbox reads', () => {
+    mkdirSync(join(ROOT, 'tools'), { recursive: true })
+    writeFileSync(join(ROOT, 'tools', 'spore-test-fold'), '#!/bin/sh\necho hi\n')
+    chmodSync(join(ROOT, 'tools', 'spore-test-fold'), 0o755)
+    vi.stubEnv('SPORE_PATH', join(ROOT, 'tools'))
+    const err = refusal(() => checkPlugin(plugin('spore-plugin-folding', { needs: ['spore-test-fold'] })))
+    expect(err.type).toBe('PLUGIN_NEED_MISSING')
+    expect(err.message).toMatch(/needs spore-test-fold, which is at .*tools\/spore-test-fold, where no sandbox reads/)
+  })
+
+  it('are a list of names, each once, and never a path', () => {
+    for (const needs of ['sh', ['/bin/sh'], ['sh', 'sh'], [''], [7]]) {
+      expect(refusal(() => checkPlugin(plugin('spore-plugin-odd', { needs }))).message).toMatch(/needs that are not a list of program names/)
+    }
   })
 })
 
