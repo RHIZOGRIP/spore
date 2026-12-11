@@ -4,7 +4,10 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [1.80.0] — Fixed: a conversation on Anthropic survives its own compaction
+## [1.80.1] — Fixed: a conversation on Anthropic survives its own compaction (1.80.0 was not published)
+
+1.80.0 was tagged but never reached npm: its `package-lock.json` still named mohdel 4.13.3, so the
+publish job's `npm ci` refused it.
 
 ### Fixed
 
