@@ -4,7 +4,16 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [1.80.0] — Added: a plugin names the programs of the machine it needs
+## [1.80.0] — Fixed: a conversation on Anthropic survives its own compaction
+
+### Fixed
+
+- mohdel `4.13.3` → `4.13.4`. A model that binds its thinking to the messages before it (Fable
+  5.2) refused a call with a 400 once spore had compacted those messages away, and every later
+  call of that conversation failed the same way. mohdel now asks the API to drop such thinking
+  blocks, so the turn after a compaction goes through.
+
+## [1.79.0] — Added: a plugin names the programs of the machine it needs
 
 ### Added
 
@@ -25,7 +34,7 @@ All notable changes to this project are documented here. Format follows
 - These three plugins need this spore or a later one: an earlier spore refuses them, naming
   `needs` as a manifest field it does not know.
 
-## [1.79.0] — Changed: a picture too large for a provider is shown as a smaller copy
+## [1.78.0] — Changed: a picture too large for a provider is shown as a smaller copy
 
 ### Changed
 
@@ -47,7 +56,7 @@ All notable changes to this project are documented here. Format follows
 - mohdel `4.13.0` → `4.13.3`, which only raises its own dependencies (the provider SDKs, `undici`,
   `jose`).
 
-## [1.78.0] — Added: a turn is told the interactions it still has open
+## [1.77.0] — Added: a turn is told the interactions it still has open
 
 ### Added
 
