@@ -4,10 +4,13 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [1.80.1] — Fixed: a conversation on Anthropic survives its own compaction (1.80.0 was not published)
+## [1.80.2] — Fixed: a conversation on Anthropic survives its own compaction (1.80.0 and the 1.80.1 CLI were not published)
 
 1.80.0 was tagged but never reached npm: its `package-lock.json` still named mohdel 4.13.3, so the
-publish job's `npm ci` refused it.
+publish job's `npm ci` refused it. 1.80.1 published `@rhizogrip/spore` and then failed on
+`@rhizogrip/spore-cli`, when the transparency log that records a package's provenance answered
+with an error. The publish job now leaves a version already on npm as it is, so such a run can be
+run again to finish. This release carries what 1.80.1 does, for both packages.
 
 ### Fixed
 

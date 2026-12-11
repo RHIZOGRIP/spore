@@ -105,8 +105,17 @@ jobs:
           done
           echo "TARBALL=$tarball" >> "$GITHUB_ENV"
 
+      # A version already on npm is left as it is, so a run that published one package and
+      # failed on the other can be run again to finish.
       - name: Publish @rhizogrip/spore
-        run: npm publish "$TARBALL" --provenance --access public --ignore-scripts
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if [ -n "$(npm view "@rhizogrip/spore@$version" version)" ]; then
+            echo "::notice::@rhizogrip/spore $version is already on npm"
+          else
+            npm publish "$TARBALL" --provenance --access public --ignore-scripts
+          fi
         # Only until every package has a trusted publisher on npmjs; a package must exist first.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -115,9 +124,14 @@ jobs:
         # After the core it depends on, at the same version.
         run: |
           set -euo pipefail
-          mkdir -p dist-cli
-          npm pack -w @rhizogrip/spore-cli --ignore-scripts --pack-destination dist-cli > /dev/null
-          npm publish "$PWD/$(ls dist-cli/*.tgz)" --provenance --access public --ignore-scripts
+          version="${GITHUB_REF_NAME#v}"
+          if [ -n "$(npm view "@rhizogrip/spore-cli@$version" version)" ]; then
+            echo "::notice::@rhizogrip/spore-cli $version is already on npm"
+          else
+            mkdir -p dist-cli
+            npm pack -w @rhizogrip/spore-cli --ignore-scripts --pack-destination dist-cli > /dev/null
+            npm publish "$PWD/$(ls dist-cli/*.tgz)" --provenance --access public --ignore-scripts
+          fi
         # Only until every package has a trusted publisher on npmjs; a package must exist first.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
