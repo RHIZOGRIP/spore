@@ -1,6 +1,6 @@
 {
   "name": "@rhizogrip/spore-plugin-ssh",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "SSH for spores: the keys a host's ssh-agent holds, usable and never readable",
   "author": {
     "name": "Christophe Le Bars",

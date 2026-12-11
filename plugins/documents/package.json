@@ -1,6 +1,6 @@
 {
   "name": "@rhizogrip/spore-plugin-documents",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Documents for spores: read xlsx, docx, pptx, odt and PDF, write xlsx and pptx, split and merge PDF, render a page",
   "author": {
     "name": "Christophe Le Bars",
