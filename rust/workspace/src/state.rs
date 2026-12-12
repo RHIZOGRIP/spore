@@ -2686,7 +2686,8 @@ pub fn set_aside_one(ws: &Path, inbox_no: i64) -> Result<Value, String> {
         )
         .map_err(&failed)?;
         let turn = turn.map(|(turn_id, _)| turn_id);
-        let mut event = json!({ "v": EVENT_SCHEMA, "at": at, "event": "set_aside", "inboxNo": inbox_no });
+        let mut event =
+            json!({ "v": EVENT_SCHEMA, "at": at, "event": "set_aside", "inboxNo": inbox_no });
         if let Some(turn_id) = &turn {
             let run: Option<String> = tx
                 .query_row(
@@ -5307,7 +5308,10 @@ mod tests {
             &ws,
             "SELECT event, json_extract(payload, '$.inboxNo') AS inboxNo, runId FROM events ORDER BY seq DESC LIMIT 1",
         );
-        assert_eq!(last, json!({ "event": "set_aside", "inboxNo": 2, "runId": "r" }));
+        assert_eq!(
+            last,
+            json!({ "event": "set_aside", "inboxNo": 2, "runId": "r" })
+        );
         says_it_ended(&ws, &turn, "answer", 1);
         finalize_turn(&ws, &turn, None).unwrap();
         assert_eq!(set_aside_one(&ws, 1).unwrap(), refused("answered"));
