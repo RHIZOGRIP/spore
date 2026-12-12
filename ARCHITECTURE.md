@@ -906,6 +906,22 @@ seconds and move their own bound, so a raised wall is in force before the old on
 fired. When a limit the turn already wrapped on is raised, the model is told it may carry on; a
 wrap its owner asked for is announced as that, not as a limit reached.
 
+**A wrap can be kept to one message's turn**, as a stop can (`wrapTurn`'s `requestId` or `inboxNo`,
+`inbox` in the change): a person who asks a turn to wrap up means the turn answering them, and by
+the time the request lands that turn may have ended and another begun. The check is made in the
+transaction that writes the row. A message a finished turn read is refused as `answered`; one set
+aside as `aside`; one said for the next turn, or waiting behind such a message, as `waiting`, since
+the running turn will not read it; any other unread message belongs to the running turn, which
+reads it at its next round. A relay's `wrap` names the oldest message of its conversation still
+waiting for an answer, and wraps whatever runs when the conversation has none.
+
+**The record says a wrap was asked.** A turn that wraps up on its owner's word ends `soft:wall`,
+as one that reached its wall does, because what the reader gets is the same: an answer that says
+what remains. Its record carries `because: asked`, the field a quiet turn puts its reason in, and
+`endingOf` reads that as `asked`, so a surface can say "wrapped up as asked" where it would have
+said a limit was reached. The `wrap` event carries `asked` for the same reason while the turn
+still runs.
+
 ### Copying a spore between its turns
 
 `spore fork <name> <new>` (`src/core/fork.js`) makes a new workspace that is the spore as it
@@ -1642,8 +1658,9 @@ derived from the record's run, not stored beside it.
 A stop reason is a string a surface would otherwise take apart itself: `soft:wall` cut at the
 colon, an answer at a soft limit told from a finished one by a prefix, a failure by the absence of
 an output. `endingOf(record)` (`src/core/ending.js`) is that reading, made once: the kind of ending,
-the limit it was at, whether the turn said anything, whether what it said is partial — an answer
-at a soft limit, or what a stopped turn had written — and the error with its detail. The state a
+the limit it was at, whether it wrapped up because it was asked to, whether the turn said anything,
+whether what it said is partial — an answer at a soft limit, or what a stopped turn had written —
+and the error with its detail. The state a
 spore is left in (`endedIn`), a relay's reply, the command's exit code and the agent's closing
 lines all read it, and a relay hands it to its adapter with the turn — without the detail in a
 brief conversation, a sentence that can name a path — so a surface whose reader is a program is

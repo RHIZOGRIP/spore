@@ -555,7 +555,7 @@ All under `/v1`, JSON in and out.
 | `POST /v1/spores/<name>/annotate` | `{ "text" }`: a line of yours, 1 to 200 characters, or `null` to take it away | `200 { "seq" }`, or `{ "refused": "idle" }` while nothing runs |
 | `POST /v1/spores/<name>/continue` | `{ "requestId"?, "replyTo"?, "from"? }` | `202 { "started", "inbox", "seq" }`: a turn goes on with what the last one left, `inbox` null when it was started for a message already there, `seq` the last event of the spore's log as the turn was started, to follow from; or `200 { "started": false, "refused" }`, `refused` being `running`, `nothing`, `question` or `finished` |
 | `POST /v1/spores/<name>/stop` | `{ "replyTo"?, "requestId"? }`: whose queue the stop covers; the message whose turn it stops, and no other | `200 { "stopped", "pid", "marked" }`, or `{ "stopped": false, "pid": null, "refused"? }` |
-| `POST /v1/spores/<name>/wrap` | `{ "wait"? }`, as `"10m"`; none is now | `200`, the change or `{ "refused", … }` |
+| `POST /v1/spores/<name>/wrap` | `{ "wait"?, "requestId"? }`: `wait` as `"10m"`, none is now; `requestId` the message whose turn it wraps, and no other | `200`, the change or `{ "refused", … }`; with `requestId`, `refused` may be `unknown`, `aside`, `answered` or `waiting` (the message waits for the next turn, so the running one is not its own) |
 | `POST /v1/spores/<name>/extend` | `{ "dimension", "amount" }`, as `"wall"`, `"30m"` | `200`, the change or `{ "refused", … }` |
 | `POST /v1/spores/<name>/flush` | `{ "by" }`: who asked, as the record and the agent read it | `200 { "entryNo", "by", "open" }`, what `flush` returns: `open` is what was still open, which the agent is told; `409` while a turn runs (`SPORE_RUNNING`) or after one that crashed (`SPORE_CRASHED`) |
 | `POST /v1/spores/<name>/approvals` | an approval's request ([§Asking a person to approve](#asking-a-person-to-approve)) | `201 { "approval", "until" }` |
@@ -960,7 +960,7 @@ message waits unread for the next turn. A turn stopped by a hard limit ends `har
 The list grows: a reader takes an `error` it does not know as a failure, and shows its `detail`.
 
 `endingOf(record)` reads a record's ending for a surface, so none parses `stopReason`:
-`{ kind, dimension, said, partial, error, detail }`. `kind` is `answer`, `question`, `quiet`,
+`{ kind, dimension, asked, said, partial, error, detail }`. `asked` is true for a turn that wrapped up because its owner asked it to (`wrap`), which otherwise ends `soft` on `wall` as one that reached its limit does. `kind` is `answer`, `question`, `quiet`,
 `soft`, `hard`, `cancelled` or `error`; `dimension` is the limit of a `soft` or `hard` ending;
 `said` is whether the turn has an answer; `partial` is an answer that is not the finished one —
 given at a soft limit, or left by a turn that was stopped.

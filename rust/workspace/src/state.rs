@@ -1793,7 +1793,11 @@ pub fn turn_limits(ws: &Path, turn: &str) -> Result<Vec<(String, f64, f64)>, Str
 /// sooner than it is. Answers the row written, or `{ refused }` naming why nothing was: `idle`
 /// when nothing runs, `unrecorded` when the turn kept no such limit, `ungranted` with no
 /// ceiling, `ceiling` past it — with the `room` left — and `later` for a wrap that would come
-/// after the turn already wraps. Saying it is the caller's.
+/// after the turn already wraps. With `inbox`, the change is kept to the turn that read, or will
+/// read, the message at that number, checked in the write that makes it: `unknown` when the inbox
+/// has no such number, `aside` when it was set aside, `answered` when a finished turn read it —
+/// whatever runs now being another's — and `waiting` when it is said for the next turn, or waits
+/// behind one that is, so the running turn will not read it. Saying it is the caller's.
 pub fn change_limits(ws: &Path, request: &str) -> Result<Value, String> {
     let request: Value = serde_json::from_str(request)
         .map_err(|e| format!("a change to a turn's limits is a JSON object — {e}"))?;
@@ -1823,8 +1827,27 @@ pub fn change_limits(ws: &Path, request: &str) -> Result<Value, String> {
         }
         Ok(answer)
     };
+    let inbox = request["inbox"].as_i64();
     writing(ws, |conn| {
         let tx = immediate(conn)?;
+        if let Some(inbox_no) = inbox {
+            let entry: Option<(bool, bool)> = tx
+                .query_row(
+                    "SELECT i.inboxNo <= w.inboxConsumed,
+                            EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo)
+                       FROM t_inbox i, t_workspace w WHERE i.inboxNo = ?1",
+                    [inbox_no],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(failed_to("look the message up"))?;
+            match entry {
+                None => return refused("unknown", Value::Null),
+                Some((_, true)) => return refused("aside", Value::Null),
+                Some((true, _)) => return refused("answered", Value::Null),
+                Some(_) => {}
+            }
+        }
         let running: Option<(String, f64)> = tx
             .query_row(
                 "SELECT turnId, (julianday('now') - julianday(startedAt)) * 86400000.0
@@ -1837,6 +1860,25 @@ pub fn change_limits(ws: &Path, request: &str) -> Result<Value, String> {
         let Some((turn, elapsed)) = running else {
             return refused("idle", Value::Null);
         };
+        if let Some(inbox_no) = inbox {
+            let behind: bool = tx
+                .query_row(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM t_inbox i
+                        WHERE i.next = 1 AND i.inboxNo <= ?2
+                          AND i.inboxNo NOT IN (SELECT inboxNo FROM t_set_aside)
+                          AND i.inboxNo > (SELECT json_extract(e.payload, '$.inboxTo')
+                                             FROM t_events e
+                                            WHERE e.turnId = ?1 AND e.event = 'inbox_read'
+                                            ORDER BY e.seq DESC LIMIT 1))",
+                    (&turn, inbox_no),
+                    |row| row.get(0),
+                )
+                .map_err(failed_to("see whether the message waits"))?;
+            if behind {
+                return refused("waiting", Value::Null);
+            }
+        }
         let current: Option<(f64, f64)> = tx
             .query_row(
                 "SELECT soft, hard FROM t_limits WHERE turnId = ?1 AND dimension = ?2 ORDER BY limitNo DESC LIMIT 1",

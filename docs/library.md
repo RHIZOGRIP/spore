@@ -755,7 +755,7 @@ A `stateOf` result as a person reads it: `dreaming` while the spore dreams, its 
 ### `endingOf`
 
 ```
-endingOf(record) → { kind, dimension, said, partial, error, detail }
+endingOf(record) → { kind, dimension, asked, said, partial, error, detail }
 ```
 
 How a finished turn ended, from its record (`stateOf(ws).last`, `readTurns`, a `watchAll` turn's
@@ -1187,10 +1187,15 @@ extendTurn(ws, dimension, amount) → change | refusal
 ### `wrapTurn`
 
 ```
-wrapTurn(ws, wait) → change | refusal
+wrapTurn(ws, wait, { requestId?, inboxNo? }) → change | refusal
 ```
 
-`wrap` on a workspace path. Throws `LIMIT_AMOUNT`.
+`wrap` on a workspace path. Throws `LIMIT_AMOUNT`. `requestId`, or `inboxNo`, keeps the wrap to the
+turn that read, or will read, that message, checked in the write that makes it: refused `unknown`
+(no such message), `aside` (it was set aside), `answered` (a finished turn read it, so whatever
+runs now is another's) or `waiting` (it is said for the next turn, or waits behind one that is),
+and no other turn is wrapped. A turn that wraps up because it was asked to ends `soft:wall` like
+one that reached its wall, and its ending says `asked`.
 
 ### `changeText`
 

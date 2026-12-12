@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import { native } from '../src/native.js'
 import { changeText, extendTurn, runningLines, wrapTurn } from '../src/core/limits.js'
-import { runningLimits, statePath } from '../src/core/spore-dir.js'
+import { enqueue, runningLimits, setAsideMessage, statePath } from '../src/core/spore-dir.js'
 
 const WS = resolve(dirname(fileURLToPath(import.meta.url)), '.limits-workspace')
 const DEFINITION = '---\nname: w\nmodel: m/1\ntools: [read]\nrounds: [40, 45]\ncost: [0.50, 0.75]\nwall: [20m, 25m]\nextend.wall: 1h\n---\n\nYou work.\n'
@@ -19,6 +19,7 @@ const startRunning = () => {
     add.run(turn, new Date().toISOString(), dimension, soft, hard)
   }
   db.close()
+  return turn
 }
 
 beforeEach(() => {
@@ -53,6 +54,20 @@ describe('a running turn\'s limits', () => {
     expect(changeText(wrapTurn(WS, '2h'))).toBe('it already wraps by then')
     expect(() => wrapTurn(WS, 'later')).toThrow(/not a wait/)
     expect(runningLimits(WS).limits.wall).toMatchObject({ hard: 1_500_000, why: 'wrap' })
+  })
+
+  it('wrap, for one message, only the turn that reads it', () => {
+    enqueue(WS, 'one', { requestId: 'r1' })
+    enqueue(WS, 'after this turn', { requestId: 'r2', next: true })
+    enqueue(WS, 'taken back', { requestId: 'r3' })
+    setAsideMessage(WS, 3)
+    const turn = startRunning()
+    native.stateRequest(WS, turn, JSON.stringify({ id: 0, op: 'events.append', events: [{ v: 1, at: new Date().toISOString(), runId: 'r', event: 'inbox_read', inboxTo: 1 }] }))
+    expect(wrapTurn(WS, undefined, { requestId: 'nobody' })).toEqual({ refused: 'unknown', dimension: 'wall' })
+    expect(changeText(wrapTurn(WS, undefined, { requestId: 'r2' }))).toBe('that message waits for the next turn — the running one is not its own')
+    expect(wrapTurn(WS, undefined, { requestId: 'r3' })).toMatchObject({ refused: 'aside' })
+    expect(runningLimits(WS).limits.wall).toMatchObject({ why: 'start' })
+    expect(wrapTurn(WS, undefined, { requestId: 'r1' })).toMatchObject({ why: 'wrap' })
   })
 
   it('read as the turn stands, with how far each may be raised', () => {

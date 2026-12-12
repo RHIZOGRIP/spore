@@ -6,6 +6,19 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.81.3] — Added: a wrap kept to one message's turn, and an ending that says it was asked
+
+### Added
+
+- **A wrap kept to one message's turn.** `wrapTurn` takes `requestId` or `inboxNo`, and
+  `POST …/wrap` takes `requestId`: only the turn that reads that message is wrapped, and the
+  request is refused `unknown`, `aside`, `answered` or `waiting` otherwise. In a chat, `wrap` does
+  the same for the conversation's own waiting message.
+- **An ending says a wrap was asked.** `endingOf` returns `asked` for a turn that wrapped up on
+  its owner's word; its record carries `because: asked` and the `wrap` event `asked`. A chat shows
+  `— wrapped up as asked` and the running turn `wrapping up — asked to`, where both said a limit
+  was reached.
+
 ## [1.81.2] — Added: one message can be taken back before the spore reads it
 
 ### Added

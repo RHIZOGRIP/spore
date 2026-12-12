@@ -738,7 +738,7 @@ export function conformance (harness, platformTests = () => {}) {
 
         say({ conversation: ONE, text: 'anything new?' })
         await until(() => posted(ONE, 'nothing new'))
-        const ending = { kind: 'answer', dimension: null, said: true, partial: false, error: null, detail: null }
+        const ending = { kind: 'answer', dimension: null, asked: false, said: true, partial: false, error: null, detail: null }
         expect(options.filter(one => one.turn).map(({ turn, origin }) => ({ turn, origin }))).toEqual([
           { turn: { turnNo: 1, stopReason: 'answer', ending }, origin: 'schedule "digest"' },
           { turn: { turnNo: 3, stopReason: 'answer', ending }, origin: null }

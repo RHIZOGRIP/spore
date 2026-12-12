@@ -10,6 +10,7 @@ import { textOf } from './message.js'
 import { takesNoImages } from './media.js'
 import { MAX_EMPTY_RETRIES, accountUsage, resolveEmptyCompletion } from './answer-result.js'
 import { SporeError } from '../observability/errors.js'
+import { WRAP_ASKED } from './ending.js'
 import { limitText } from './units.js'
 
 /**
@@ -103,6 +104,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
   const startedAt = Date.now()
   let wrapped = null
   let wrapAsked = false
+  let wrappedAsAsked = false
 
   // Cost counts the whole tree. A cell's spend is not the parent's to ignore: it
   // was drawn from the same allowance, which is what makes the spore's ceiling a bound
@@ -125,9 +127,10 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     logger.info({ round, because }, '[loop] the corrected answer never came — the first one goes out')
     emit('answer_check', { round, released: true, because })
     emitter.emit('complete', { output: held, usage, rounds: round, stopReason: ended() })
-    return { output: held, messages, rounds: round, usage, stopReason: ended(), spent: spent(round) }
+    return { output: held, messages, rounds: round, usage, stopReason: ended(), ...asked(), spent: spent(round) }
   }
   const ended = () => (wrapped ? `soft:${wrapped}` : 'answer')
+  const asked = () => (wrappedAsAsked ? { because: WRAP_ASKED } : {})
   const walled = () => held !== null && Date.now() >= deadline()
 
   // The first message of every call: each of `composeSystem`'s blocks a text part keeping its
@@ -183,6 +186,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
       if (wrapped !== change.dimension) continue
       wrapped = null
       wrapAsked = false
+      wrappedAsAsked = false
       logger.info({ dimension: change.dimension, soft: change.soft, hard: change.hard }, '[loop] limit raised after wrapping')
       emit('unwrap', { dimension: change.dimension, soft: change.soft, hard: change.hard })
       append(mark({
@@ -197,9 +201,10 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
       if (soft || stuck) {
         wrapped = soft || 'progress'
         const reached = soft ? `reached its ${soft} limit (${limitText(soft, at[soft])})` : `stopped making progress — \`${stuck.tool}\` ${stuck.because}`
-        const because = soft === 'wall' && wrapAsked ? 'been asked by its owner to wrap up' : reached
+        wrappedAsAsked = soft === 'wall' && wrapAsked
+        const because = wrappedAsAsked ? 'been asked by its owner to wrap up' : reached
         logger.info({ ...at, dimension: wrapped }, '[loop] wrapping')
-        emit('wrap', { dimension: wrapped, ...at, ...(stuck || {}) })
+        emit('wrap', { dimension: wrapped, ...(wrappedAsAsked ? { asked: true } : {}), ...at, ...(stuck || {}) })
         append(mark({
           role: 'user',
           content: `[System: this turn has ${because}. Stop starting new work. Answer now with what you already have, and end by stating plainly what is unfinished and what a next turn should do. You have a little room to do that and no more.]`
@@ -408,7 +413,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     if (!res.output && held !== null) return release(i + 1, 'no answer followed')
     const output = res.output || null
     emitter.emit('complete', { output, usage, rounds: i + 1, stopReason: ended() })
-    return { output, messages, rounds: i + 1, usage, stopReason: ended(), spent: spent(i + 1) }
+    return { output, messages, rounds: i + 1, usage, stopReason: ended(), ...asked(), spent: spent(i + 1) }
   }
 }
 

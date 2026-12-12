@@ -209,7 +209,10 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
       return
     }
     if (verb === 'status') return tell(conversation, statusText(ws, configFile, { brief, level: levelOf(conversation) }), name)
-    if (verb === 'wrap') return change(conversation, () => wrapTurn(ws, args.trim() || undefined), name, brief)
+    if (verb === 'wrap') {
+      const mine = (state.pending[ws] ?? []).find(entry => entry.conversation === conversation)
+      return change(conversation, () => wrapTurn(ws, args.trim() || undefined, mine ? { inboxNo: mine.inbox } : {}), name, brief)
+    }
     if (verb === 'extend' && !brief) {
       const [dimension, amount] = args.trim().split(/\s+/)
       if (!dimension) return tell(conversation, adapter.usage.extend, name)

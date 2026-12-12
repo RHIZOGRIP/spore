@@ -121,6 +121,8 @@ describe('a message through the API', () => {
 
     const again = await call('POST', '/v1/spores/alpha/messages', { body: { text: 'hello', requestId: 'r1' } })
     expect(again.json()).toMatchObject({ inbox: 1, repeated: true })
+    expect((await call('POST', '/v1/spores/alpha/wrap', { body: { requestId: 'r1' } })).json()).toEqual({ refused: 'answered', dimension: 'wall' })
+    expect((await call('POST', '/v1/spores/alpha/wrap', { body: { requestId: 'r9' } })).json()).toEqual({ refused: 'unknown', dimension: 'wall' })
     expect((await call('GET', `/v1/spores/alpha/events?after=${last}&follow=false`)).text).toBe('')
     expect((await call('GET', '/v1/spores/alpha')).json()).toMatchObject({ model: 'anthropic/claude-haiku-4-5', waiting: 0 })
   })

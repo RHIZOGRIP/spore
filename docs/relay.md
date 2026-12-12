@@ -64,7 +64,9 @@ import { runService } from '@rhizogrip/spore/relay'
   limit, a code block a piece ends inside closed and opened again in the next; what the relay says
   itself — status, notices — is plain.
 - **Commands**: `status`, `stop`, `continue`, `next <message>`, `wrap [10m]`, `extend <dimension> <amount>`, `flush`, and a help
-  line for anything else. `stop` also sets aside what that conversation sent and no turn had read, once the
+  line for anything else. `wrap` from a conversation with a message of its own waiting wraps only the
+  turn that reads that message, and says why otherwise; an answer wrapped up that way ends
+  `— wrapped up as asked`. `stop` also sets aside what that conversation sent and no turn had read, once the
   stopped turn has ended, and says how many — with nothing running, what waited. What it says after
   the `stop` gets a turn of its own. `continue` carries the spore on after a turn that ended at a
   limit, was stopped or failed — its answer comes as a reply — and says why where there is nothing

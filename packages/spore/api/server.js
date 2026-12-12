@@ -385,7 +385,10 @@ export function createApiServer ({ api, env, log = () => {} }) {
       return { status: 200, body: stop(ws, { replyTo, requestId }) }
     },
     'POST outcome': async ({ request, response, ws, id }) => ({ status: 200, body: takeOutcome(ws, id, await jsonOf(request, response), { env, configFile: CONFIG_FILE }) }),
-    'POST wrap': async ({ request, response, ws }) => ({ status: 200, body: wrapTurn(ws, (await jsonOf(request, response)).wait) }),
+    'POST wrap': async ({ request, response, ws }) => {
+      const { wait, requestId } = await jsonOf(request, response)
+      return { status: 200, body: wrapTurn(ws, wait, { requestId }) }
+    },
     'POST extend': async ({ request, response, ws }) => {
       const { dimension, amount } = await jsonOf(request, response)
       return { status: 200, body: extendTurn(ws, dimension, String(amount)) }

@@ -5,11 +5,14 @@
  */
 
 const AT_A_LIMIT = /^(soft|hard):(.+)$/
+
+/** What the record's `because` says of a turn that wrapped up because its owner asked it to. */
+export const WRAP_ASKED = 'asked'
 const ITS_OWN = new Set(['answer', 'question'])
 
 /**
- * @param {{ stopReason: string|null, concluded?: boolean, output?: string|null, error?: string|null, detail?: string|null }} record
- * @returns {{ kind: 'answer'|'question'|'quiet'|'soft'|'hard'|'cancelled'|'error', dimension: string|null, said: boolean, partial: boolean, error: string|null, detail: string|null }}
+ * @param {{ stopReason: string|null, concluded?: boolean, output?: string|null, because?: string|null, error?: string|null, detail?: string|null }} record
+ * @returns {{ kind: 'answer'|'question'|'quiet'|'soft'|'hard'|'cancelled'|'error', dimension: string|null, asked: boolean, said: boolean, partial: boolean, error: string|null, detail: string|null }}
  */
 export function endingOf (record) {
   const limit = AT_A_LIMIT.exec(record.stopReason ?? '')
@@ -18,6 +21,7 @@ export function endingOf (record) {
   return {
     kind,
     dimension: limit ? limit[2] : null,
+    asked: kind === 'soft' && record.because === WRAP_ASKED,
     said,
     partial: said && !ITS_OWN.has(kind),
     error: record.error ?? null,
@@ -26,4 +30,4 @@ export function endingOf (record) {
 }
 
 /** The stop reason and the error beside it, as a log line, a status and a chat name an ending: `hard:cost`, `error · KILLED`. */
-export const endingLine = (record) => [record.stopReason, record.error].filter(Boolean).join(' · ')
+export const endingLine = (record) => endingOf(record).asked ? 'wrapped up as asked' : [record.stopReason, record.error].filter(Boolean).join(' · ')

@@ -6,7 +6,7 @@
 
 import { SporeError } from '../observability/errors.js'
 import { durationMs, limitAmount, sporeDefinition } from '../delegation/definition.js'
-import { changeLimits } from './spore-dir.js'
+import { changeLimits, inboxRequest } from './spore-dir.js'
 import { limitText } from './units.js'
 
 export const DIMENSIONS = ['rounds', 'cost', 'wall']
@@ -18,6 +18,10 @@ const sayRefusal = ({ refused, dimension, room, ceiling }) => {
   if (refused === 'unrecorded') return `the running turn kept no ${dimension} limit to change`
   if (refused === 'ungranted') return `its spore.cmk grants no extend.${dimension}, so its ${dimension} cannot be raised while it runs`
   if (refused === 'later') return 'it already wraps by then'
+  if (refused === 'unknown') return 'no such message was said to it'
+  if (refused === 'aside') return 'that message was set aside, so no turn answers it'
+  if (refused === 'answered') return 'the turn for that message has ended'
+  if (refused === 'waiting') return 'that message waits for the next turn — the running one is not its own'
   return room > 0
     ? `extend.${dimension} is ${limitText(dimension, ceiling)}, so it can be raised by ${limitText(dimension, room)} at most`
     : `its ${dimension} is already at extend.${dimension}, ${limitText(dimension, ceiling)}`
@@ -58,11 +62,17 @@ export function extendTurn (ws, dimension, amount) {
   return changeLimits(ws, { why: 'extend', dimension, by, ceiling: definition.extend?.[dimension] ?? null })
 }
 
-/** Brings the running turn's wrap to `wait` from now — `10m` — or to now when absent. */
-export function wrapTurn (ws, wait) {
+/**
+ * Brings the running turn's wrap to `wait` from now — `10m` — or to now when absent. `requestId`,
+ * or `inboxNo`, keeps it to the turn that read, or will read, that message: refused `unknown`,
+ * `aside`, `answered` or `waiting` otherwise, and no other turn is wrapped.
+ */
+export function wrapTurn (ws, wait, { requestId, inboxNo } = {}) {
   const ms = wait === undefined ? 0 : durationMs(wait)
   if (ms === null) {
     throw new SporeError(`"${wait}" is not a wait`, { type: 'LIMIT_AMOUNT', detail: 'as spore wrap <name> 10m, or nothing for now' })
   }
-  return changeLimits(ws, { why: 'wrap', in: ms })
+  const inbox = requestId === undefined ? inboxNo : inboxRequest(ws, requestId)?.inboxNo
+  if (requestId !== undefined && inbox === undefined) return { refused: 'unknown', dimension: 'wall' }
+  return changeLimits(ws, { why: 'wrap', in: ms, ...(inbox === undefined ? {} : { inbox }) })
 }

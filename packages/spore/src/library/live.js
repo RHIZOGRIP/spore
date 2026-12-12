@@ -148,8 +148,8 @@ export function applyEvent (live, event) {
       live.heard = true
       return true
     case 'wrap':
-      live.notes.push({ kind: 'note', text: `wrapping up — reached its ${event.dimension} limit` })
-      live.wrapping = { dimension: event.dimension }
+      live.notes.push({ kind: 'note', text: event.asked ? 'wrapping up — asked to' : `wrapping up — reached its ${event.dimension} limit` })
+      live.wrapping = { dimension: event.dimension, asked: event.asked === true }
       return true
     case 'unwrap':
       live.notes.push({ kind: 'note', text: `its ${event.dimension} limit was raised — carrying on` })
@@ -270,7 +270,7 @@ export function renderLive (live, { level = 'plain', now = Date.now() } = {}) {
     if (live.notice) lines.push(cut(oneLine(live.notice), HEADLINE_MAX))
     if (live.stalled) lines.push(`waiting on the model — silent for ${durationText(live.stalled.sinceMs)}`)
   }
-  if (live.wrapping) lines.push(level === 'brief' ? 'wrapping up' : `wrapping up — reached its ${live.wrapping.dimension} limit`)
+  if (live.wrapping) lines.push(level === 'brief' ? 'wrapping up' : live.wrapping.asked ? 'wrapping up — asked to' : `wrapping up — reached its ${live.wrapping.dimension} limit`)
   else if (live.heard) lines.push('heard you')
   return lines
 }
