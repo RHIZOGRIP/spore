@@ -14,7 +14,7 @@ import { outsideRoot, withAuth } from './fixtures/outside-ws.js'
 import { pauseSpores, unpauseSpores } from '../src/core/admission.js'
 import { CONFIG_DIR, CONFIG_FILE } from '../src/library/config.js'
 import { definitionWith } from '../src/testing.js'
-import { acquireLock, approvalOf, heldIn, postApproval, readInbox, readTranscript, releaseLock, saidOf, writeTranscriptEntries } from '../src/core/spore-dir.js'
+import { acquireLock, approvalOf, heldIn, postApproval, readInbox, readTranscript, releaseLock, saidOf, writeTranscriptEntries, writeTurnRecords } from '../src/core/spore-dir.js'
 import { askApproval } from '../src/library/approvals.js'
 import { apiCaller, callerOf, loadApi, reaches } from '../api/config.js'
 import { createApiServer } from '../api/server.js'
@@ -123,6 +123,14 @@ describe('a message through the API', () => {
     expect(again.json()).toMatchObject({ inbox: 1, repeated: true })
     expect((await call('GET', `/v1/spores/alpha/events?after=${last}&follow=false`)).text).toBe('')
     expect((await call('GET', '/v1/spores/alpha')).json()).toMatchObject({ model: 'anthropic/claude-haiku-4-5', waiting: 0 })
+  })
+
+  it('carries a spore on after a turn that ended at a limit, and says where its log stood to follow from', async () => {
+    writeTurnRecords(join(root, 'home', 'alpha'), [{ startedAt: '2026-09-27T00:00:00.000Z', stopReason: 'hard:rounds', concluded: false }])
+    const went = await call('POST', '/v1/spores/alpha/continue', { body: {} })
+    expect([went.status, went.json()]).toEqual([202, { started: true, inbox: 1, seq: expect.any(Number) }])
+    const streamed = (await call('GET', `/v1/spores/alpha/events?after=${went.json().seq}`)).text.trim().split('\n').map(line => JSON.parse(line))
+    expect(streamed.find(event => event.event === 'complete')).toMatchObject({ output: 'hello back' })
   })
 
   it('answers which turn ended a message, holding the request for it, and hands the caller the outbox of the places it serves', async () => {

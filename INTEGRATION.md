@@ -552,7 +552,7 @@ All under `/v1`, JSON in and out.
 | `GET /v1/spores/<name>` | — | `200`, what `show` returns |
 | `GET /v1/spores` | — | `200 { "spores": [{ "name", "state", "turns" }] }`: the spores under `home` the caller reaches |
 | `POST /v1/spores/<name>/annotate` | `{ "text" }`: a line of yours, 1 to 200 characters, or `null` to take it away | `200 { "seq" }`, or `{ "refused": "idle" }` while nothing runs |
-| `POST /v1/spores/<name>/continue` | `{ "requestId"?, "replyTo"?, "from"? }` | `202 { "started", "inbox" }`: a turn goes on with what the last one left, `inbox` null when it was started for a message already there; or `200 { "started": false, "refused" }`, `refused` being `running`, `nothing`, `question` or `finished` |
+| `POST /v1/spores/<name>/continue` | `{ "requestId"?, "replyTo"?, "from"? }` | `202 { "started", "inbox", "seq" }`: a turn goes on with what the last one left, `inbox` null when it was started for a message already there, `seq` the last event of the spore's log as the turn was started, to follow from; or `200 { "started": false, "refused" }`, `refused` being `running`, `nothing`, `question` or `finished` |
 | `POST /v1/spores/<name>/stop` | `{ "replyTo"?, "requestId"? }`: whose queue the stop covers; the message whose turn it stops, and no other | `200 { "stopped", "pid", "marked" }`, or `{ "stopped": false, "pid": null, "refused"? }` |
 | `POST /v1/spores/<name>/wrap` | `{ "wait"? }`, as `"10m"`; none is now | `200`, the change or `{ "refused", … }` |
 | `POST /v1/spores/<name>/extend` | `{ "dimension", "amount" }`, as `"wall"`, `"30m"` | `200`, the change or `{ "refused", … }` |

@@ -304,7 +304,7 @@ export function createApiServer ({ api, env, log = () => {} }) {
         configFile: CONFIG_FILE
       })
       if (went.refused) return { status: 200, body: { started: false, refused: went.refused } }
-      return { status: 202, body: { started: went.started, inbox: went.inbox ?? null } }
+      return { status: 202, body: { started: went.started, inbox: went.inbox ?? null, seq: lastEventSeq(ws) } }
     },
     'POST approvals': async ({ request, response, ws }) => {
       const asked = await jsonOf(request, response)

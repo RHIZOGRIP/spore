@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.81.1] — Added: carrying a spore on over HTTP says where to follow from
+
+### Added
+
+- `POST …/continue` of `spore-api` answers `seq`, where the spore's log stood as the turn was
+  started, as a send does: a caller follows the turn from there without reading the log first.
+
 ## [1.81.0] — Added: a long turn can be followed, carried on and queued behind
 
 The workspace schema goes from 18 to 19: a workspace is migrated when this version next opens it
