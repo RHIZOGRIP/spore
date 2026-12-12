@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.81.4] — Added: a connector can take one message back
+
+### Added
+
+- **A connector can take one message back.** The relay hands its adapter `onTakeBack`, beside
+  `onMessage` and `onChoice`: a message its person deleted or removed is set aside in each spore
+  it still waits on, unless the running turn has read it. `docs/relay.md` has the shape.
+
 ## [1.81.3] — Added: a wrap kept to one message's turn, and an ending that says it was asked
 
 ### Added

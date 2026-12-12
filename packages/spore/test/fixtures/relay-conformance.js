@@ -881,6 +881,36 @@ export function conformance (harness, platformTests = () => {}) {
         expect(asked()).toBe(1)
       })
 
+      it('sets aside one message its person took back, unless the running turn has read it', async () => {
+        const asked = working()
+        let takeBack
+        const said = []
+        shaping = (adapter) => ({
+          ...adapter,
+          listen: (given) => {
+            takeBack = given.onTakeBack
+            return adapter.listen({ ...given, onMessage: (message) => { said.push(message.message); return given.onMessage(message) } })
+          }
+        })
+        start()
+        say({ conversation: ONE, text: 'first' })
+        await until(() => asked() === 1 && taken(ONE).length === 1)
+        say({ conversation: ONE, text: 'second' })
+        await until(() => taken(ONE).length === 2)
+        const [, waited] = taken(ONE)
+        expect(await takeBack({ conversation: ONE, message: said[0] })).toEqual([{ spore: 'triage', setAside: false, refused: 'read' }])
+        expect(await takeBack({ conversation: ONE, message: said[1] })).toEqual([{ spore: 'triage', setAside: true }])
+        expect(await takeBack({ conversation: ONE, message: said[1] })).toEqual([])
+        expect(readInbox(ws).map(entry => [harness.words(entry.text), entry.setAside])).toEqual([['first', false], ['second', true]])
+        const cleared = spec.can.edit
+          ? (one) => one.op === 'remove' && one.note === waited.note
+          : (one) => one.op === 'react' && one.message === waited.message && one.emoji === null
+        await until(() => seen(ONE).some(cleared), 15000, where)
+        say({ conversation: ONE, text: harness.command('stop') })
+        await until(() => posts(ONE).some(one => /^no answer · cancelled/.test(one.text)), 15000, where)
+        expect(asked()).toBe(1)
+      })
+
       it('sets aside what waited when the turn is stopped during its model call', async () => {
         const opened = new Promise(resolve => { release = resolve })
         let asked = 0

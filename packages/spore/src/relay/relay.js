@@ -13,7 +13,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
-import { attemptOutbox, changeText, continueTurn, extendTurn, flush, isWorkspace, lastEventSeq, loadEnvironment, outbox, readConfig, readInbox, RUNNING, send, setAside, settleOutbox, stateOf, stop, turnsSince, watchAll, workspaceFor, wrapTurn, CONFIG_FILE, databaseOf, endingOf, errorText } from '../index.js'
+import { attemptOutbox, changeText, continueTurn, extendTurn, flush, isWorkspace, lastEventSeq, loadEnvironment, outbox, readConfig, readInbox, RUNNING, send, setAside, setAsideMessage, settleOutbox, stateOf, stop, turnsSince, watchAll, workspaceFor, wrapTurn, CONFIG_FILE, databaseOf, endingOf, errorText } from '../index.js'
 import { createApprovals } from './approvals.js'
 import { EVERY, filesOf, namesOf, reactionsOf, routesOf, traceOf } from './bot-file.js'
 import { createDelivery } from './delivery.js'
@@ -178,6 +178,29 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
       log(`${where(conversation)}: nothing set aside — ${errorText(err)}`)
       tell(conversation, `nothing set aside — ${errorText(err)}`, name)
     }
+  }
+
+  /**
+   * A person took back what they said, `message` in `conversation`: each spore it still waits on
+   * sets it aside, unless a turn has read it or is about to, and its `working…` message and
+   * reaction go. Answers one `{ spore, setAside, refused? }` per spore it waited on, `refused` as
+   * `setAsideMessage` says it — none when it waits on no spore, answered or never passed.
+   */
+  const takeBack = async ({ conversation, message }) => {
+    const answers = []
+    for (const [ws, entries] of Object.entries(state.pending)) {
+      const entry = entries.find(one => one.conversation === conversation && one.asked === message)
+      if (!entry) continue
+      const { setAside: aside, refused } = setAsideMessage(ws, entry.inbox)
+      answers.push({ spore: followed.get(ws).name, setAside: aside, ...(aside ? {} : { refused }) })
+      if (!aside) continue
+      delivery.to(conversation, async (attempt) => {
+        await retire(attempt, conversation, await noteOf(entry), SET_ASIDE, forOf([entry]))
+        if (entry.taken) await mark(attempt, conversation, entry.asked, () => [null, entry.taken])
+      }).catch(err => log(`${where(conversation)}: message ${message} taken back, its working message left — ${errorText(err)}`))
+      forget(ws, [entry])
+    }
+    return answers
   }
 
   const NOT_CARRIED_ON = {
@@ -478,6 +501,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
         log(`${where(choice.conversation)}: a press — ${errorText(err)}`)
       }
     },
+    onTakeBack: takeBack,
     formOf: (press) => approvals.form(press),
     trace: (what, raw) => {
       let on
