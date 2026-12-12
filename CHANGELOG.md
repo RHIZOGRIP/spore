@@ -6,67 +6,42 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.81.0] — Added: a long turn can be followed, carried on and queued behind
+
+The workspace schema goes from 18 to 19: a workspace is migrated when this version next opens it
+for writing, and an older spore then refuses it. Each item's reference is in `docs/library.md`,
+`docs/commands.md`, `docs/relay.md` and INTEGRATION.md.
+
 ### Added
 
-- **How a turn ended, read once.** `endingOf(record)` gives `{ kind, dimension, said, partial,
-  error, detail }` and `endingLine(record)` the one line that names it. A relay hands its adapter
-  the ending with the turn (`turn.ending`), so a surface whose reader is a program no longer
-  parses a reply's text; the console plugin's `reply` and `question` events carry it. A brief
-  conversation is handed it without `detail`.
-- **`turn_end` carries `detail`**, the failed turn's reason in a sentence, beside `error`.
-- **The `error` values a turn record carries are listed** in INTEGRATION §Refusals.
-- **A stop kept to one message's turn.** `stop(ws, { requestId })`, and `requestId` in the body of
-  `POST …/stop`, stops only the turn answering the message sent under that id: a stop that arrives
-  after its turn ended is refused `answered`, and leaves alone whatever runs by then.
-- **A verb to carry on.** `continueTurn(ws)`, `spore continue <name>` and `POST …/continue` start
-  a turn that goes on with what the last one left: after a limit, a stop or a failure the spore is
-  told to carry on, and a message a failed turn never read gets its turn with nothing added. It
-  starts nothing, and says why, where there is nothing to carry on. `continuationOf(ws, record)`
-  finds the continuation record a hard limit leaves.
-- **What a follower that leaves does, written down** (INTEGRATION §A follower that leaves): it
-  detaches and stops nothing, and the `heartbeat` event is what keeps a relayed stream alive.
-
-- **A turn's events open with `turn_start`**, carrying when it started, and the folded value
-  (`applyEvent`) starts over at `turn_end`: one value follows a runner from a turn into the next.
-- **The running turn, followed as data.** `watchLive(ws)` and `GET …/live?follow=true` give where
-  a turn stands, then each change — the view when it changed, the answer by what was added, and
-  the answer whole when the loop sent it back — then how the turn ended. A caller folds no events
-  and keeps no cursor: reconnecting gives the whole of where the turn stands again.
-- **More of the library over HTTP**, so a program in front of `spore-api` folds nothing and reads
-  no workspace file itself:
-  - `GET …/messages/<inbox>?wait=` answers the turn that ended a message, holding the request for
-    it up to 900 seconds;
-  - `GET …/outbox`, `POST …/outbox/<n>/attempted` and `…/settled` hand a caller the answers
-    addressed to the kinds of place it serves, to deliver and settle;
-  - `GET /v1/outbox?wait=` is that outbox across every spore a caller reaches, held until there is
-    an answer to deliver: one connection for a service with many spores;
-  - `GET …/turns/<n>/files?path=` returns a file a turn handed back, and no other;
-  - a send answers `seq`, where the log stood, and a delivery answers `inbox`.
-- **A message for the next turn.** `send(ws, text, { next: true })`, `spore send --next`, `"next"`
-  in the API's message body and `next <message>` in a chat say a message for the turn after the
-  one running: that turn does not read it between its rounds, nor anything said after it, and the
-  runner carries on to a turn that does. The inbox entry carries `next`. The workspace schema is
-  19; an older workspace is migrated when it is next opened for writing.
-- **A fan-out shows how far it is.** A cell tells its root's runner when its turn is over, and the
-  root's log carries a `cells` event — how many cells of each precursor have started and ended —
-  so a running turn says `summarize: 12 cells started, 9 ended` under the call that fans out, in
-  chats at `plain` and `details`, in `spore tui`, and in `liveView` as `cells`.
-- **In a chat, `status` says what the turn is doing** — the lines of its `working…` message, at
-  the conversation's level — and **`continue` carries a spore on** after a turn that ended at a
-  limit, was stopped or failed, saying why where there is nothing to carry on.
+- **How a turn ended, as data.** `endingOf` and `endingLine` read a turn record once; a relay
+  hands its adapter the ending with the turn, so a program no longer parses a reply's text.
+  `turn_end` carries the failed turn's reason, and INTEGRATION §Refusals lists the `error` values.
+- **A stop kept to one message's turn**: a stop that names a request id is refused once that
+  message's turn has ended, and leaves alone whatever runs by then.
+- **A verb to carry on.** `continueTurn`, `spore continue`, the API and `continue` in a chat start
+  a turn that goes on after a limit, a stop or a failure, and say why where there is nothing to
+  carry on.
+- **A message for the next turn.** `next` on `send`, `spore send --next`, the API and
+  `next <message>` in a chat: the running turn does not read it, nor anything said after it, and
+  the spore answers them in a turn of their own.
+- **The running turn, followed as data.** `watchLive` and the API's followed `live` route give
+  where a turn stands, then each change, then how it ended; a caller folds no events and keeps no
+  cursor. A turn's events open with `turn_start`.
+- **The running turn shows more**: how long a call has run past a minute, a retry, a pause the
+  provider asked for, a model gone silent, the model's headline in the terminal, and how many
+  cells of a fan-out have started and ended.
+- **In a chat, `status` says what the turn is doing.**
+- **More of the library over HTTP** — the turn that answered a message, the outbox of one spore
+  or of all a caller reaches, a file a turn handed back — so a program in front of `spore-api`
+  folds nothing and reads no workspace file (INTEGRATION §The HTTP API).
 - **A reference for the other side of the API**: `packages/spore/examples/web-chat/`, a web chat
   on the routes alone, in the repository and not in the package.
-- **The running turn shows more.** A call still running past a minute says for how long; a retry,
-  a pause the provider asked for and a model gone silent are shown, as text and in `liveView`
-  (`notice`, `stalled`); each call in `liveView` has an `id` and its `startedAt`. The terminal
-  shows the model's headline.
 
 ### Changed
 
 - **`liveView` at `brief` is no longer null**: it is what the default rendering says there, as
-  data — the calls by title, with no ending, no time and no notes. `wrappingUp` says a turn is
-  wrapping up at every level.
-
+  data.
 - The `events` route of `spore-api` sends its headers at once, before the first event.
 
 ### Fixed
