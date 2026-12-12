@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 use crate::{Record, Settled, TURN_ID};
 
 pub const STATE_FILE: &str = "state.sqlite";
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 /// The event log's schema, `v` on every event: the agent's and the supervisor's alike.
 pub const EVENT_SCHEMA: i64 = 1;
 
@@ -78,6 +78,7 @@ CREATE TABLE t_inbox (
   startsTurn   INTEGER NOT NULL DEFAULT 1 CHECK (startsTurn IN (0, 1) AND (startsTurn = 1 OR hook IS NOT NULL OR job IS NOT NULL OR api IS NOT NULL)),
   hop          INTEGER CHECK (hop IS NULL OR (hop >= 0 AND api IS NOT NULL)),
   interaction  TEXT CHECK (interaction IS NULL OR (interaction <> '' AND schedule IS NULL AND hook IS NULL AND job IS NULL AND api IS NULL AND approval IS NULL AND overheard = 0 AND replyTo IS NOT NULL)),
+  next         INTEGER NOT NULL DEFAULT 0 CHECK (next IN (0, 1) AND (next = 0 OR (overheard = 0 AND startsTurn = 1))),
   UNIQUE (schedule, due),
   CHECK ((schedule IS NULL) = (due IS NULL)),
   CHECK ((hook IS NULL) = (hookDelivery IS NULL)),
@@ -209,7 +210,7 @@ CREATE VIEW inbox AS
          i.files, i.schedule, i.due, i.hook, i.hookEvent, i.hookDelivery,
          i.job, i.jobEvent, i.jobRun, i.traceparent, i.requestId, i.replyTo,
          i.fromName, i.fromId, i.fromWhere, i.fromZone, i.overheard, i.approval, i.api, i.startsTurn, i.hop,
-         i.interaction,
+         i.interaction, i.next,
          i.inboxNo <= w.inboxConsumed AS consumed,
          EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo) AS setAside,
          NOT i.overheard AND NOT EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo) AS asks
@@ -386,7 +387,7 @@ CREATE VIEW interactions AS
 
 /// What moves a database at `from` to the next version, in order. Each leaves it as a fresh one
 /// at that version would be.
-const MIGRATIONS: [(i64, &str); 17] = [
+const MIGRATIONS: [(i64, &str); 18] = [
     (
         1,
         r#"
@@ -765,6 +766,24 @@ CREATE VIEW transcript AS
   SELECT entryNo, turnId, round, at, kind, role, message, marks, ahead FROM t_transcript;
 "#,
     ),
+    (
+        18,
+        r#"
+ALTER TABLE t_inbox ADD COLUMN next INTEGER NOT NULL DEFAULT 0 CHECK (next IN (0, 1) AND (next = 0 OR (overheard = 0 AND startsTurn = 1)));
+
+DROP VIEW inbox;
+CREATE VIEW inbox AS
+  SELECT i.inboxNo, i.at, i.text, i.bodyPath, i.bodyBytes, i.bodyHead, i.bodyTail,
+         i.files, i.schedule, i.due, i.hook, i.hookEvent, i.hookDelivery,
+         i.job, i.jobEvent, i.jobRun, i.traceparent, i.requestId, i.replyTo,
+         i.fromName, i.fromId, i.fromWhere, i.fromZone, i.overheard, i.approval, i.api, i.startsTurn, i.hop,
+         i.interaction, i.next,
+         i.inboxNo <= w.inboxConsumed AS consumed,
+         EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo) AS setAside,
+         NOT i.overheard AND NOT EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo) AS asks
+    FROM t_inbox i, t_workspace w;
+"#,
+    ),
 ];
 
 /// Opens the workspace's database for writing — creating it and its schema the first time —
@@ -1011,7 +1030,7 @@ enum Kind {
 }
 
 /// What an inbox entry may say, by column. `inboxNo` is the database's to give.
-const INBOX_COLUMNS: [(&str, Kind); 28] = [
+const INBOX_COLUMNS: [(&str, Kind); 29] = [
     ("at", Kind::Text),
     ("text", Kind::Text),
     ("bodyPath", Kind::Text),
@@ -1040,6 +1059,7 @@ const INBOX_COLUMNS: [(&str, Kind); 28] = [
     ("startsTurn", Kind::Flag),
     ("hop", Kind::Integer),
     ("interaction", Kind::Text),
+    ("next", Kind::Flag),
 ];
 
 /// What a turn record carries into its row. `turnNo` and `inboxFrom` are finalization's to
@@ -2516,10 +2536,34 @@ pub fn attempt_outbox(ws: &Path, outbox_no: i64) -> Result<bool, String> {
 /// and says how far the inbox reached and whose queue it covers. True when the turn is stopped
 /// already and only waits on its model calls, which a signal would not reach: it would wait for
 /// the next turn and stop that.
-pub fn mark_stop(ws: &Path, reply_to: Option<&str>) -> Result<bool, String> {
+///
+/// `request` keeps the stop to the turn that answers the message said under it, checked in the
+/// write that marks: refused as `unknown` when no message was said under it, and as `answered`
+/// when a finished turn read it, since whatever runs now is another's.
+pub fn mark_stop(
+    ws: &Path,
+    reply_to: Option<&str>,
+    request: Option<&str>,
+) -> Result<Result<bool, &'static str>, String> {
     writing(ws, |conn| {
         let failed = failed_to("mark the stop");
         let tx = immediate(conn)?;
+        if let Some(request) = request {
+            let read: Option<bool> = tx
+                .query_row(
+                    "SELECT i.inboxNo <= w.inboxConsumed FROM t_inbox i, t_workspace w
+                      WHERE i.requestId = ?1",
+                    [request],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(&failed)?;
+            match read {
+                None => return Ok(Err("unknown")),
+                Some(true) => return Ok(Err("answered")),
+                Some(false) => {}
+            }
+        }
         tx.execute(
             "INSERT INTO t_stops (at, upto, replyTo)
              SELECT ?1, coalesce(max(inboxNo), 0), ?2 FROM t_inbox",
@@ -2534,7 +2578,7 @@ pub fn mark_stop(ws: &Path, reply_to: Option<&str>) -> Result<bool, String> {
             )
             .map_err(&failed)?;
         tx.commit().map_err(&failed)?;
-        Ok(draining)
+        Ok(Ok(draining))
     })
 }
 
@@ -2749,7 +2793,7 @@ fn turn_end(tx: &Connection, turn: &str) -> Result<(), String> {
     let (run_id, payload): (Option<String>, Value) = tx
         .query_row(
             "SELECT runId, turnNo, stopReason, concluded, error, rounds, ownMicros, treeMicros,
-                    workUnits, settled, inboxFrom, inboxTo
+                    workUnits, settled, inboxFrom, inboxTo, detail
                FROM t_turns WHERE turnId = ?1",
             [turn],
             |row| {
@@ -2764,6 +2808,7 @@ fn turn_end(tx: &Connection, turn: &str) -> Result<(), String> {
                         "stopReason": row.get::<_, Option<String>>(2)?,
                         "concluded": row.get::<_, Option<bool>>(3)?,
                         "error": row.get::<_, Option<String>>(4)?,
+                        "detail": row.get::<_, Option<String>>(12)?,
                         "rounds": row.get::<_, Option<i64>>(5)?,
                         "ownUsd": usd(6)?,
                         "treeUsd": usd(7)?,
@@ -5452,7 +5497,7 @@ mod tests {
         said_with(&ws, json!({ "replyTo": "terminal" }));
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
         said_with(&ws, json!({ "schedule": "s", "due": "b" }));
-        assert!(!mark_stop(&ws, None).unwrap());
+        assert!(!mark_stop(&ws, None, None).unwrap().unwrap());
         said_with(&ws, json!({}));
         says_it_ended(&ws, &turn, "cancelled", 1);
         let row = finalize_turn(&ws, &turn, None).unwrap();
@@ -5464,6 +5509,23 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_for_a_request_marks_only_while_no_finished_turn_read_its_message() {
+        let ws = scratch("stop-request");
+        said_with(&ws, json!({ "requestId": "job:1" }));
+        let turn = turn_that_spoke(&ws);
+        assert_eq!(mark_stop(&ws, None, Some("job:9")).unwrap(), Err("unknown"));
+        assert_eq!(stops_left(&ws), 0);
+        assert_eq!(mark_stop(&ws, None, Some("job:1")).unwrap(), Ok(false));
+        assert_eq!(stops_left(&ws), 1);
+        says_it_ended(&ws, &turn, "cancelled", 1);
+        finalize_turn(&ws, &turn, None).unwrap();
+        said_with(&ws, json!({ "requestId": "job:2" }));
+        turn_that_spoke(&ws);
+        assert_eq!(mark_stop(&ws, None, Some("job:1")).unwrap(), Err("answered"));
+        assert_eq!(stops_left(&ws), 0);
+    }
+
+    #[test]
     fn a_stop_from_a_conversation_sets_aside_what_that_conversation_said_up_to_it() {
         let ws = scratch("stop-scoped");
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
@@ -5471,7 +5533,7 @@ mod tests {
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
         said_with(&ws, json!({ "replyTo": "telegram:main/7" }));
         said_with(&ws, json!({}));
-        mark_stop(&ws, Some("telegram:main/42")).unwrap();
+        mark_stop(&ws, Some("telegram:main/42"), None).unwrap().unwrap();
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
         says_it_ended(&ws, &turn, "cancelled", 1);
         finalize_turn(&ws, &turn, None).unwrap();
@@ -5485,7 +5547,7 @@ mod tests {
             said_with(&ws, json!({}));
             let turn = turn_that_spoke(&ws);
             said_with(&ws, json!({}));
-            mark_stop(&ws, None).unwrap();
+            mark_stop(&ws, None, None).unwrap().unwrap();
             says_it_ended(&ws, &turn, stop, 1);
             let row = finalize_turn(&ws, &turn, None).unwrap();
             assert_eq!(row["stoppedTo"], Value::Null, "{stop}");
@@ -5513,7 +5575,7 @@ mod tests {
         let ws = scratch("stop-again");
         said_with(&ws, json!({}));
         let turn = turn_that_spoke(&ws);
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         says_it_ended(&ws, &turn, "cancelled", 1);
         finalize_turn(&ws, &turn, None).unwrap();
         let again = finalize_turn(&ws, &turn, None).unwrap();
@@ -5527,7 +5589,7 @@ mod tests {
         said_with(&ws, json!({}));
         let turn = turn_that_spoke(&ws);
         said_with(&ws, json!({}));
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         says_it_ended(&ws, &turn, "cancelled", 1);
         recover(&ws).unwrap();
         recover(&ws).unwrap();
@@ -5540,7 +5602,7 @@ mod tests {
         let ws = scratch("stop-silent");
         said_with(&ws, json!({}));
         let turn = begin_turn(&ws, "t", None).unwrap();
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         ask(
             &ws,
             Some(&turn),
@@ -5556,7 +5618,7 @@ mod tests {
     fn a_stop_before_the_agent_started_sets_aside_what_it_was_started_for() {
         let ws = scratch("stop-leave");
         said_with(&ws, json!({}));
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         crate::record_unanswered(
             &ws,
             &crate::Unanswered {
@@ -5576,7 +5638,7 @@ mod tests {
     fn a_stop_that_reached_no_turn_is_gone_when_the_next_begins() {
         let ws = scratch("stop-stale");
         said_with(&ws, json!({}));
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         let turn = turn_that_spoke(&ws);
         says_it_ended(&ws, &turn, "cancelled", 1);
         let row = finalize_turn(&ws, &turn, None).unwrap();
@@ -5589,9 +5651,9 @@ mod tests {
         let ws = scratch("stop-draining");
         said_with(&ws, json!({}));
         let turn = turn_that_spoke(&ws);
-        assert!(!mark_stop(&ws, None).unwrap());
+        assert!(!mark_stop(&ws, None, None).unwrap().unwrap());
         says_it_ended(&ws, &turn, "cancelled", 1);
-        assert!(mark_stop(&ws, None).unwrap());
+        assert!(mark_stop(&ws, None, None).unwrap().unwrap());
         finalize_turn(&ws, &turn, None).unwrap();
         assert_eq!(notes(&ws), 1);
     }
@@ -5599,7 +5661,7 @@ mod tests {
     #[test]
     fn a_turn_copied_in_carries_out_no_stop() {
         let ws = scratch("stop-copied");
-        mark_stop(&ws, None).unwrap();
+        mark_stop(&ws, None, None).unwrap().unwrap();
         let record = crate::unanswered(&crate::Unanswered {
             started_at: "a",
             stop_reason: "cancelled",

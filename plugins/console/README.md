@@ -73,7 +73,7 @@ Every event carries `seq`, `at`, `person` and `type`:
 |---|---|---|
 | `message` | the person said something | `id`, `text`, `files` (`{ name, mime, bytes }`), `traceparent` |
 | `working` | a working message posted, changed or taken away | `spore`, `text` and `for` (whose messages) when posted; `note`, the `seq` it was posted under, and `text` or `removed` after |
-| `reply` | the answer to a turn | `spore`, `text`, `answers` (the `seq` of each message it answers), `turn` (`{ turnNo, stopReason }`), `origin` (what said it when nobody in the conversation did — `schedule "digest"`, `webhook "kpi"` — else null) |
+| `reply` | the answer to a turn | `spore`, `text`, `answers` (the `seq` of each message it answers), `turn` (`{ turnNo, stopReason, ending }`, `ending` saying how it ended as data: `{ kind, dimension, said, partial, error, detail }`), `origin` (what said it when nobody in the conversation did — `schedule "digest"`, `webhook "kpi"` — else null) |
 | `question` | a turn that ended on a question | as `reply` |
 | `notice` | what the console itself said: a command's answer, a file it could not take | `spore`, `text` |
 | `file` | a file the turn left in `data/out/` | `spore`, `name` (its path in the spore's workspace), `mime`, `bytes` |

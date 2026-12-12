@@ -18,6 +18,7 @@ import { acquireLock, approvalOf, heldIn, postApproval, readInbox, readTranscrip
 import { askApproval } from '../src/library/approvals.js'
 import { apiCaller, callerOf, loadApi, reaches } from '../api/config.js'
 import { createApiServer } from '../api/server.js'
+import { createChat } from '../examples/web-chat/server.js'
 
 // A release starts nothing, a plugin's program is named, and what it prepares is written, by the test.
 const given = vi.hoisted(() => ({ release: null, programOf: null, prepare: null }))
@@ -111,7 +112,7 @@ describe('a message through the API', () => {
   it('starts a turn under the caller\'s trace, is taken once under its request id, and streams the turn to its end', async () => {
     const sent = await call('POST', '/v1/spores/alpha/messages', { body: { text: 'hello', requestId: 'r1' }, headers: { traceparent: `00-${TRACE}-b7ad6b7169203331-01` } })
     expect(sent.status).toBe(202)
-    expect(sent.json()).toEqual({ inbox: 1, started: true, repeated: false })
+    expect(sent.json()).toEqual({ inbox: 1, started: true, repeated: false, seq: expect.any(Number) })
     expect(readInbox(join(root, 'home', 'alpha'))[0].traceparent.split('-')[1]).toBe(TRACE)
 
     const streamed = (await call('GET', '/v1/spores/alpha/events?after=0')).text.trim().split('\n').map(line => JSON.parse(line))
@@ -122,6 +123,43 @@ describe('a message through the API', () => {
     expect(again.json()).toMatchObject({ inbox: 1, repeated: true })
     expect((await call('GET', `/v1/spores/alpha/events?after=${last}&follow=false`)).text).toBe('')
     expect((await call('GET', '/v1/spores/alpha')).json()).toMatchObject({ model: 'anthropic/claude-haiku-4-5', waiting: 0 })
+  })
+
+  it('answers which turn ended a message, holding the request for it, and hands the caller the outbox of the places it serves', async () => {
+    const sent = await call('POST', '/v1/spores/alpha/messages', { body: { text: 'hello', replyTo: 'da:thread-9' } })
+    const { inbox } = sent.json()
+
+    const answered = (await call('GET', `/v1/spores/alpha/messages/${inbox}?wait=30`)).json()
+    expect(answered).toMatchObject({ read: true, turn: { turnNo: 1, output: 'hello back', ending: { kind: 'answer', said: true, partial: false } } })
+    expect((await call('GET', '/v1/spores/alpha/messages/9')).status).toBe(404)
+    expect((await call('GET', `/v1/spores/alpha/messages/${inbox}?wait=forever`)).json().error.type).toBe('API_BAD_REQUEST')
+
+    const pending = (await call('GET', '/v1/spores/alpha/outbox?state=pending')).json().outbox
+    expect(pending).toEqual([expect.objectContaining({ recipient: 'da:thread-9', turnNo: 1, turn: expect.objectContaining({ output: 'hello back', ending: expect.objectContaining({ kind: 'answer' }) }) })])
+    const [{ outboxNo }] = pending
+    expect((await call('POST', `/v1/spores/alpha/outbox/${outboxNo}/attempted`)).json()).toEqual({ attempted: true })
+    expect((await call('POST', `/v1/spores/alpha/outbox/${outboxNo}/attempted`)).json()).toEqual({ attempted: false })
+    expect((await call('POST', `/v1/spores/alpha/outbox/${outboxNo}/settled`, { body: {} })).json()).toEqual({ settled: true })
+    expect((await call('GET', '/v1/spores/alpha/outbox?state=pending')).json()).toEqual({ outbox: [] })
+    expect((await call('POST', '/v1/spores/alpha/outbox/99/settled', { body: {} })).status).toBe(404)
+
+    const missing = await call('GET', '/v1/spores/alpha/turns/1/files?path=data/out/report.md')
+    expect([missing.status, missing.json().error.type]).toEqual([404, 'API_NOT_FOUND'])
+    expect((await call('GET', '/v1/spores/alpha/turns/9/files?path=data/out/report.md')).status).toBe(404)
+  })
+
+  it('holds a request for the next answer owed to the places a caller serves, across the spores it reaches', async () => {
+    expect((await call('GET', '/v1/outbox?state=pending')).json()).toEqual({ outbox: [] })
+    const waiting = call('GET', '/v1/outbox?state=pending&wait=30')
+    await call('POST', '/v1/spores/alpha/messages', { body: { text: 'hello', replyTo: 'da:thread-5' } })
+
+    const owed = (await waiting).json().outbox
+    expect(owed).toEqual([expect.objectContaining({ spore: 'alpha', recipient: 'da:thread-5', turn: expect.objectContaining({ output: 'hello back' }) })])
+    expect((await call('GET', '/v1/outbox?state=pending', { token: OTHER })).json()).toEqual({ outbox: [] })
+    expect((await call('GET', '/v1/outbox?wait=soon')).json().error.type).toBe('API_BAD_REQUEST')
+
+    await call('POST', `/v1/spores/alpha/outbox/${owed[0].outboxNo}/settled`, { body: {} })
+    expect((await call('GET', '/v1/outbox?state=pending')).json()).toEqual({ outbox: [] })
   })
 
   it('answers a body past its limit with 413 before closing the connection', async () => {
@@ -307,7 +345,7 @@ describe('a program\'s delivery through the API', () => {
     await restart()
     const body = { ...sent, hop: 1, attach: [{ name: 'note.txt', mime: 'text/plain', data: Buffer.from('n').toString('base64') }] }
     const first = await call('POST', '/v1/spores/alpha/deliveries', { body, headers: { traceparent: `00-${TRACE}-b7ad6b7169203331-01` } })
-    expect([first.status, first.json()]).toEqual([202, { delivery: 'doc-1', outcome: 'started', started: true }])
+    expect([first.status, first.json()]).toEqual([202, { delivery: 'doc-1', outcome: 'started', started: true, inbox: null }])
     expect(released).toEqual([alpha()])
     const [entry] = held()
     expect(entry).toMatchObject({ api: 'app', hop: 1, text: 'Analyse it.', requestId: 'api:app:doc-1' })
@@ -353,7 +391,7 @@ describe('a program\'s delivery through the API', () => {
     expect((await call('POST', '/v1/spores/alpha/deliveries', { body: sent })).json()).toMatchObject({ outcome: 'started', started: true })
     released = []
     expect((await call('POST', '/v1/spores/alpha/deliveries', { body: { ...sent, delivery: 'doc-2' } })).json())
-      .toEqual({ delivery: 'doc-2', outcome: 'said, not started — 1 turns started in the last hour', started: false })
+      .toEqual({ delivery: 'doc-2', outcome: 'said, not started — 1 turns started in the last hour', started: false, inbox: expect.any(Number) })
     expect(released).toEqual([])
     expect(readInbox(alpha()).map(entry => [entry.requestId, entry.startsTurn])).toEqual([['api:app:doc-2', false]])
   })
@@ -475,4 +513,55 @@ describe('api.json', () => {
     expect(() => loadApi(write({ socket: '/run/a.sock', callers: { a: { token, spores: ['*'], perHour: 2, maxWait: '1h' } } }), env)).toThrow(/caller "a" has maxWait and perHour, and/)
     expect(loadApi(write({ socket: '/run/a.sock', callers: { a: { token, spores: ['*'], perDay: 5 } } }), env).callers[0]).toMatchObject({ maxWait: null, perDay: 5, perHour: null })
   })
+})
+
+describe('a web chat built on the routes alone', () => {
+  const eventsOf = (at, signal, items) => fetch(`${at}/turn`, { signal }).then(async (answer) => {
+    const decoder = new TextDecoder()
+    let rest = ''
+    for await (const chunk of answer.body) {
+      const parts = (rest + decoder.decode(chunk, { stream: true })).split('\n\n')
+      rest = parts.pop()
+      for (const part of parts) items.push(JSON.parse(part.replace(/^data: /, '')))
+    }
+  }).catch((err) => { if (err.name !== 'AbortError') throw err })
+
+  it('sends a message, relays its turn and delivers the answer, and tells a page that connects again where things stand', async () => {
+    const chat = createChat({ socketPath: socket, token: APP, spore: 'alpha', place: 'da:thread-3' })
+    await new Promise(resolve => chat.listen(0, '127.0.0.1', resolve))
+    const at = `http://127.0.0.1:${chat.address().port}`
+    try {
+      expect(await (await fetch(at)).text()).toContain('EventSource')
+
+      const first = new AbortController()
+      const items = []
+      const reading = eventsOf(at, first.signal, items)
+      await vi.waitFor(() => expect(items[0]).toEqual({ messages: [] }))
+
+      const sent = await fetch(`${at}/say`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hello' }) })
+      expect([sent.status, await sent.json()]).toEqual([202, expect.objectContaining({ inbox: 1, started: true })])
+      await vi.waitFor(() => expect(items.some(item => item.messages?.length === 2)).toBe(true), { timeout: 20_000, interval: 100 })
+      expect(items.findLast(item => item.messages).messages).toEqual([
+        { from: 'you', text: 'hello' },
+        expect.objectContaining({ from: 'spore', turnNo: 1, text: 'hello back', ending: expect.objectContaining({ kind: 'answer', partial: false }) })
+      ])
+      first.abort()
+      await reading
+
+      const second = new AbortController()
+      const again = []
+      const rereading = eventsOf(at, second.signal, again)
+      await vi.waitFor(() => expect(again.length).toBeGreaterThanOrEqual(2), { timeout: 20_000, interval: 100 })
+      expect(again[0].messages).toHaveLength(2)
+      expect(again[1]).toMatchObject({ view: null, text: '' })
+      second.abort()
+      await rereading
+
+      expect((await fetch(`${at}/continue`, { method: 'POST' })).status).toBe(200)
+      expect((await fetch(`${at}/nowhere`)).status).toBe(404)
+    } finally {
+      chat.closeAllConnections()
+      await new Promise(resolve => chat.close(resolve))
+    }
+  }, 60_000)
 })

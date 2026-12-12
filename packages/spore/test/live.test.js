@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive } from '../src/library/live.js'
+import { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from '../src/library/live.js'
 import { describeCall } from '../src/core/call-table.js'
 import { acquireLock, appendEvents, appendTurn, readEvents, releaseLock } from '../src/core/spore-dir.js'
 import { native } from '../src/native.js'
@@ -144,10 +144,50 @@ describe('a running turn as data', () => {
     expect(JSON.stringify(view(events))).not.toMatch(/report/)
   })
 
-  it('carries what the default rendering says beside the calls, and is none for a brief conversation', () => {
-    const events = [start('read', { path: 'a' }, 'a'), { event: 'wrap', dimension: 'rounds' }]
-    expect(view(events)).toMatchObject({ wrapping: 'rounds', heard: false, notes: expect.any(Array), text: expect.any(String) })
-    expect(view(events, { level: 'brief' })).toBe(null)
+  it('carries what the default rendering says beside the calls, and for a brief conversation the calls by title and no more', () => {
+    const events = [start('read', { path: 'a' }, 'a'), end('a', { outcome: 'exit', exit: 1, error: true }), { event: 'compaction' }, { event: 'wrap', dimension: 'rounds' }]
+    expect(view(events)).toMatchObject({ wrappingUp: true, wrapping: 'rounds', heard: false, notes: expect.any(Array), notice: 'earlier turns summarized', text: expect.any(String) })
+    expect(view(events).calls[0]).toMatchObject({ id: 'a', ending: 'exit 1' })
+    expect(view(events, { level: 'brief' })).toMatchObject({
+      calls: [{ id: 'a', title: 'reading a file', category: 'read', done: true, startedAt: null, durationMs: null, ending: null }],
+      notes: [],
+      notice: null,
+      stalled: null,
+      wrappingUp: true,
+      wrapping: null
+    })
+  })
+
+  it('says how long the current call has run, what the loop does about its round, and a model gone silent — none of it to a brief conversation', () => {
+    const long = [{ event: 'tool_start', name: 'exec', args: { command: 'x' }, callId: 'a', title: 'running a command', category: 'execute', detail: 'running x', at: STARTED }]
+    expect(renderLive(liveOf(long, { startedAt: STARTED }), { now: at(240_000) }).at(-1)).toBe('· running a command — 4m')
+    expect(renderLive(liveOf(long, { startedAt: STARTED }), { now: at(240_000), level: 'brief' }).at(-1)).toBe('· running a command')
+
+    const retried = [{ event: 'round', index: 0 }, { event: 'recovery', action: 'retry', reason: 'RETRYABLE_ERROR', attempt: 1, delay: 1000 }]
+    expect(renderLive(liveOf(retried, { startedAt: STARTED }), { now: at(0) })).toContain('the model call failed — trying again')
+    expect(renderLive(liveOf(retried, { startedAt: STARTED }), { now: at(0), level: 'brief' })).toEqual(['working…'])
+    expect(renderLive(liveOf([...retried, { event: 'round', index: 1 }], { startedAt: STARTED }), { now: at(0) })).toEqual(['working…'])
+
+    const silent = [{ event: 'round', index: 0 }, { event: 'mohdel_idle', sinceMs: 45_000 }]
+    expect(renderLive(liveOf(silent, { startedAt: STARTED }), { now: at(0) })).toContain('waiting on the model — silent for 45s')
+    expect(renderLive(liveOf([...silent, { event: 'stream', kind: 'message', delta: 'so' }], { startedAt: STARTED }), { now: at(0) })).toEqual(['working…'])
+  })
+
+  it('says how many cells of a fan-out have started and ended, until the round is over — and nothing of it to a brief conversation', () => {
+    const fanned = [{ event: 'round', index: 0 }, start('wsexec', { command: 'node fanout.js' }, 'a'), { event: 'cells', cells: [{ precursor: 'summarize', started: 12, ended: 9 }, { precursor: 'check', started: 1, ended: 0 }] }]
+    expect(renderLive(liveOf(fanned, { startedAt: STARTED }), { now: at(0) })).toEqual(expect.arrayContaining(['summarize: 12 cells started, 9 ended', 'check: 1 cell started, 0 ended']))
+    expect(renderLive(liveOf(fanned, { startedAt: STARTED }), { now: at(0), level: 'brief' }).join('\n')).not.toMatch(/started/)
+    expect(view(fanned).cells).toEqual([{ precursor: 'summarize', started: 12, ended: 9 }, { precursor: 'check', started: 1, ended: 0 }])
+    expect(view(fanned, { level: 'brief' }).cells).toEqual([])
+    expect(liveOf([...fanned, { event: 'round', index: 1 }], { startedAt: STARTED }).cells).toEqual([])
+  })
+
+  it('starts over when its turn ends, timed from the next one\'s start', () => {
+    const live = liveOf([start('read', { path: 'a' }, 'a'), { event: 'stream', kind: 'message', delta: 'done' }], { startedAt: STARTED })
+    applyEvent(live, { event: 'turn_end' })
+    expect(live).toEqual(createLive())
+    applyEvent(live, { event: 'turn_start', startedAt: '2026-10-01T00:00:00.000Z' })
+    expect(live.startedAt).toBe('2026-10-01T00:00:00.000Z')
   })
 })
 
@@ -208,5 +248,45 @@ describe('the turn a spore is running', () => {
     const running = liveIn(WS)
     expect(running.live).toMatchObject({ rounds: 1, complete: null })
     expect(running.seq).toBe(readEvents(WS).at(-1).seq)
+  })
+
+  it('is followed as data: where it stands first, then each change, the answer by what was added, and how it ended', async () => {
+    acquireLock(WS)
+    event({ event: 'turn_start', startedAt: STARTED })
+    event({ event: 'round', index: 0 })
+    event({ event: 'stream', kind: 'message', delta: 'Hel' })
+    const leaving = new AbortController()
+    const items = watchLive(WS, { tick: 10, signal: leaving.signal })
+    const next = async () => (await items.next()).value
+
+    const first = await next()
+    expect(first).toMatchObject({ seq: 3, text: 'Hel', view: { startedAt: STARTED, calls: [] } })
+    expect(first.view.text).toBeUndefined()
+
+    event({ event: 'stream', kind: 'message', delta: 'lo' })
+    expect(await next()).toEqual({ seq: 4, add: 'lo' })
+
+    event({ event: 'heartbeat', phase: 'answer', elapsedMs: 10_000 })
+    expect(await next()).toEqual({ seq: 5 })
+
+    event({ event: 'inconsistent_reply', round: 0, model: 'm', warning: 'inconsistentReply', detail: 'end_turn' })
+    expect(await next()).toMatchObject({ seq: 6, text: '', view: { notice: 'the provider\'s reply contradicted itself — asking again' } })
+
+    appendTurn(WS, { startedAt: STARTED, runId: 'r1', stopReason: 'answer', concluded: true, output: 'Hello' })
+    expect(await next()).toMatchObject({ seq: 7, ended: { turnNo: 1, ending: { kind: 'answer', said: true, partial: false }, output: 'Hello' } })
+
+    event({ event: 'turn_start', startedAt: '2026-10-17T11:00:00.000Z' })
+    expect(await next()).toMatchObject({ seq: 8, view: { startedAt: '2026-10-17T11:00:00.000Z', calls: [], notes: [] } })
+
+    leaving.abort()
+    await items.return()
+  })
+
+  it('is followed from no view when nothing runs', async () => {
+    const leaving = new AbortController()
+    const items = watchLive(WS, { tick: 10, grace: 60, signal: leaving.signal })
+    expect((await items.next()).value).toEqual({ seq: 0, view: null, text: '' })
+    leaving.abort()
+    await items.return()
   })
 })

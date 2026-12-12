@@ -81,6 +81,10 @@ position, `started` says whether this call started a turn, `pid` is the runner's
   with who said it and where; it takes `from` and no `replyTo`.
 - `approval`: the id of an approval this message tells of — a relay says it once the approval
   was answered or expired, with `replyTo` the conversation it was asked in.
+- `next: true`: a message for the turn after the one running. That turn does not read it between
+  its rounds, nor anything said after it, since a spore reads its inbox in order; the runner
+  carries on to a turn that reads them once the running one has answered. With nothing running it
+  starts a turn as any message does. A `stop` from the same place sets it aside with the rest.
 - `env`: the environment the runner starts with.
 - `schedule` (`{ name, due }`) and `hook` (`{ name, delivery, event? }`): record the message as
   said by the clock or by a webhook, as `tick` and the webhook service do.
@@ -101,6 +105,37 @@ lastEventSeq(ws) → number
 
 The `seq` of the last event the workspace ever had, `0` before any. Read it **before** `send` to
 follow only what comes after. Pruning never lowers it.
+
+### `continueTurn`
+
+```
+continueTurn(ws, { replyTo, from, requestId, traceparent, env, debug })
+  → { ws, started, pid, inbox?, repeated?, refused? }
+```
+
+Starts a turn that goes on with what the last one left. Where the last turn left a message unread
+— it failed before reading it — the turn is started for that message and nothing is said.
+Otherwise the spore is sent `CARRY_ON`, "Carry on from where the last turn stopped.", as `send`
+sends it: the options are `send`'s, and the answer goes where `replyTo` says.
+
+It starts nothing and says why in `refused`: `running` while a turn runs, `nothing` before the
+spore's first turn, `question` after a turn that asked one (its answer is a `send`), `finished`
+after a turn that answered or had nothing to say. Throws what `send` throws.
+
+### `CARRY_ON`
+
+The line `continueTurn` sends a spore when nothing waits unread: "Carry on from where the last
+turn stopped."
+
+### `continuationOf`
+
+```
+continuationOf(ws, record) → string | null
+```
+
+Where the continuation record of a turn is, relative to the workspace:
+`calls/<runId>/continuation.md`, written with no model call when a turn is stopped at a hard
+limit. Null for a turn that left none.
 
 ### `watch`
 
@@ -272,14 +307,45 @@ path or command).
 ### `liveView`
 
 ```
-liveView(live, { level = 'plain' }) → { startedAt, annotation, headline, calls, notes, wrapping, heard, text } | null
+liveView(live, { level = 'plain' }) → { startedAt, annotation, headline, calls, notes, cells, notice, stalled, wrappingUp, wrapping, heard, text }
 ```
 
 The running turn as data, for a surface that lays it out itself: what `renderLive` shows at
-`level`. `calls` are each `{ title, category, done, ending }`, the title the call's path or command
-at `details`, `ending` how it ended when that is worth saying; `wrapping` is the limit reached, or
-null; `text` is the answer as far as it is written. `null` at `brief`, which shows none of how a
-turn runs.
+`level`. `calls` are each `{ id, title, category, done, startedAt, durationMs, ending }`: `id` holds
+from one view to the next, the title is the call's path or command at `details`, `startedAt` times a
+call still running, `ending` is how it ended when that is worth saying. `notes` are what happened
+in the turn so far, `cells` how many cells of each precursor have started and ended in the round
+(`{ precursor, started, ended }`), `notice` what the loop is doing about the round it is in (a
+retry, an answer sent back), and `stalled` is `{ sinceMs }` while the model has gone silent. `wrappingUp` says the
+turn is wrapping up and `wrapping` the limit it reached; `text` is the answer as far as it is
+written.
+
+At `brief` the view is what the default rendering says there and no more: the calls by title, with
+`startedAt`, `durationMs` and `ending` null, no `notes`, no `cells`, no `notice`, no `stalled`, and
+`wrapping` null beside `wrappingUp`.
+
+### `watchLive`
+
+```
+watchLive(ws, { level = 'plain', tick, grace, signal }) → AsyncGenerator<item>
+```
+
+A spore's turns as a surface follows them, with nothing left to fold. Items are, in order:
+
+- `{ seq, view, text }`, first and once: where the spore stands. `view` is `liveView` at `level`
+  without its text, or `null` when nothing runs; `text` is the answer so far.
+- `{ seq, view?, add?, text? }`, one per change: `view` when what is shown changed, `add` when the
+  answer grew by that much, `text` when the answer was replaced — the loop sent it back to the
+  model, and what was streamed of it is not the turn's.
+- `{ seq, ended }` when a turn ends: `{ turnNo, ending, output, deliverables, deliverablesMore }`,
+  `ending` being `endingOf` its record, without `detail` at `brief`. The next change, if the runner
+  carries on into another turn, brings that turn's `view`.
+- `{ seq }` alone: the running turn's heartbeat, every 10 seconds, so a stream relayed from this is
+  never quiet for longer.
+
+A caller that connects late, or again, gets the first item again and needs no cursor: it replaces
+what it shows. It ends as `watch` does — when the runner lets go of the workspace, or after `grace`
+when none runs — and stops when `signal` aborts.
 
 ### `annotate`
 
@@ -672,6 +738,27 @@ stateWord(state) → string
 
 A `stateOf` result as a person reads it: `dreaming` while the spore dreams, its `state` otherwise.
 
+### `endingOf`
+
+```
+endingOf(record) → { kind, dimension, said, partial, error, detail }
+```
+
+How a finished turn ended, from its record (`stateOf(ws).last`, `readTurns`, a `watchAll` turn's
+`record`). `kind` is `answer`, `question`, `quiet`, `soft`, `hard`, `cancelled` or `error`;
+`dimension` is the limit of a `soft` or `hard` ending (`rounds`, `cost`, `wall`, `progress`), else
+null; `said` is whether the turn has an answer; `partial` is an answer that is not the finished
+one, given at a soft limit or left by a turn that was stopped; `error` and `detail` are the
+record's ([INTEGRATION §Refusals](../INTEGRATION.md#refusals)).
+
+### `endingLine`
+
+```
+endingLine(record) → string
+```
+
+The stop reason and the error beside it, on one line: `soft:wall`, `error · KILLED`.
+
 ### `RUNNING`
 
 The string `'running'`: the `state` of `stateOf` while a turn runs.
@@ -973,11 +1060,18 @@ names.
 ### `stop`
 
 ```
-stop(ws, { replyTo }) → { stopped, pid, marked }
+stop(ws, { replyTo, requestId }) → { stopped, pid, marked } | { stopped: false, pid: null, refused? }
 ```
 
 Sends SIGTERM to the process holding the workspace lock; the turn is recorded `cancelled`.
 `stopped: false` and `pid: null` when nothing is running.
+
+`requestId` keeps the stop to the turn that answers the message sent under it, for a caller that
+follows one message and may act late — after its turn ended and another's began. It is refused,
+and nothing is stopped, with `refused: 'unknown'` when no message was sent under that id and
+`refused: 'answered'` when a finished turn already read it. The check is made in the write that
+marks the stop. It cannot tell two followers of one message apart: which of them may stop it is
+theirs to settle ([INTEGRATION §A follower that leaves](../INTEGRATION.md#a-follower-that-leaves)).
 
 The stop is written down first, and the turn's end carries it out. A note goes in the transcript,
 so the next turn does not take the stopped work up again. What `replyTo` said up to now and no turn

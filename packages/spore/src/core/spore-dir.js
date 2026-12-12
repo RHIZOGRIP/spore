@@ -161,7 +161,7 @@ const decoder = ({ json = [], flags = [] }) => (row) => {
 }
 
 const turnRecord = decoder({ json: ['deliverables', 'recall', 'byPrecursor'], flags: ['concluded', 'settled'] })
-const inboxEntry = decoder({ json: ['files'], flags: ['consumed', 'setAside', 'overheard', 'asks', 'startsTurn'] })
+const inboxEntry = decoder({ json: ['files'], flags: ['consumed', 'setAside', 'overheard', 'asks', 'startsTurn', 'next'] })
 const approvalRecord = decoder({ json: ['approvers', 'options', 'body', 'calendar', 'shown', 'inputs', 'replaced', 'fields'], flags: ['told'] })
 const transcriptEntry = decoder({ json: ['message', 'marks', 'ahead'] })
 const eventRecord = ({ payload, ...envelope }) => ({ ...envelope, ...JSON.parse(payload) })
@@ -374,7 +374,7 @@ function checkFrom (from, { schedule, hook, job, api }) {
   }
 }
 
-function entryFor (ws, said, { attach = [], schedule, hook, job, api, from, traceparent, requestId, replyTo, overheard, approval, startsTurn, hop } = {}) {
+function entryFor (ws, said, { attach = [], schedule, hook, job, api, from, traceparent, requestId, replyTo, overheard, approval, startsTurn, hop, next } = {}) {
   if (from !== undefined) checkFrom(from, { schedule, hook, job, api })
   if (approval !== undefined && !(typeof approval === 'string' && approval && replyTo !== undefined && replyTo !== 'terminal' && originOfOptions({ schedule, hook, job, api }) === null && !overheard)) {
     throw new SporeError('a message telling of an approval names it, and the conversation it was asked in', {
@@ -386,6 +386,12 @@ function entryFor (ws, said, { attach = [], schedule, hook, job, api, from, trac
     throw new SporeError('only a webhook\'s, a job\'s or an API caller\'s delivery is said without starting a turn', {
       type: 'DELIVERY_INVALID',
       detail: `got startsTurn ${JSON.stringify(startsTurn)}${schedule ? ` from schedule ${JSON.stringify(schedule)}` : ''} — it is false, past the perHour of the origin that said it, or absent`
+    })
+  }
+  if (next && (overheard || startsTurn === false)) {
+    throw new SporeError('a message for the next turn is one that asks for a turn', {
+      type: 'NEXT_INVALID',
+      detail: 'next goes with a message said to the spore — not with one overheard, nor with a delivery said without starting a turn'
     })
   }
   if (traceparent !== undefined && !parseTraceparent(traceparent)) {
@@ -439,7 +445,8 @@ function entryFor (ws, said, { attach = [], schedule, hook, job, api, from, trac
     ...(requestId !== undefined ? { requestId: storable(requestId) } : {}),
     ...(replyTo !== undefined ? { replyTo } : {}),
     ...(overheard ? { overheard: true } : {}),
-    ...(approval !== undefined ? { approval } : {})
+    ...(approval !== undefined ? { approval } : {}),
+    ...(next ? { next: true } : {})
   }
 
   for (const one of attach) {
@@ -939,9 +946,13 @@ function overheardOf (entries, left = 0) {
 /**
  * What has been said past `from` and not set aside, where reading stopped, and the first of it a
  * person said to the spore. What was overheard is handed on together, the latest `OVERHEARD_KEPT`.
+ * `midTurn` is a turn reading between its rounds: it stops before the first message said for the
+ * next turn, and what was said after that one waits with it, since a spore reads its inbox in order.
  */
-export function readInboxFrom (ws, from = 0) {
-  const fresh = readInbox(ws, { after: from })
+export function readInboxFrom (ws, from = 0, { midTurn = false } = {}) {
+  const unread = readInbox(ws, { after: from })
+  const held = midTurn ? unread.findIndex(entry => entry.next && !entry.setAside) : -1
+  const fresh = held === -1 ? unread : unread.slice(0, held)
   const said = fresh.filter(entry => !entry.setAside)
   const overheard = said.filter(entry => entry.overheard)
   const dropped = new Set(overheard.slice(0, Math.max(0, overheard.length - OVERHEARD_KEPT)).map(entry => entry.inboxNo))

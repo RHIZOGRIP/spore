@@ -14,6 +14,13 @@ import { PRECURSOR_DIR, PRECURSOR_EXT } from '../delegation/definition.js'
 
 const RECENT_CALLS = 8
 
+/** Where the continuation record of the turn `record` is, relative to the workspace, or null when it left none. */
+export function continuationOf (ws, record) {
+  if (!record?.runId) return null
+  const path = `${CALLS_ROOT}/${record.runId}/continuation.md`
+  return existsSync(resolve(ws, path)) ? path : null
+}
+
 function produced (ws) {
   const root = resolve(ws, DATA_DIR)
   if (!existsSync(root)) return []

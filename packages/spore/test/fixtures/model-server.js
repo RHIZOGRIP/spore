@@ -104,7 +104,8 @@ export function createModelServer ({ mo, socketPath, limit, key }) {
       const { model } = await readBody(req)
       return json(res, 200, mo.use(model).info?.() ?? null)
     }
-    if (req.method === 'GET' && req.url === '/spore/spend') return json(res, 200, { spend: ledger.children, rounds: ledger.rounds, own: ledger.own, ownRounds: ledger.ownRounds })
+    if (req.method === 'GET' && req.url === '/spore/spend') return json(res, 200, { spend: ledger.children, rounds: ledger.rounds, own: ledger.own, ownRounds: ledger.ownRounds, cells: {} })
+    if (req.method === 'POST' && req.url === '/spore/ended') return json(res, 200, {})
     json(res, 404, { message: 'unknown route', type: 'PROTOCOL_NOT_FOUND', severity: 'error', retryable: false })
   })
 

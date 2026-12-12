@@ -8,19 +8,23 @@
  * Contract: ARCHITECTURE.md, "The HTTP API".
  */
 
+import { createReadStream, realpathSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { basename } from 'node:path'
+import { basename, join, sep } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { isWorkspace } from '../src/library/discover.js'
 import { CONFIG_FILE, NAME, readConfig, workspaceFor } from '../src/library/config.js'
 import { flush, list, show } from '../src/library/verbs.js'
-import { watch } from '../src/library/watch.js'
-import { annotateTurn, liveIn, renderLive } from '../src/library/live.js'
-import { send } from '../src/core/send.js'
+import { turnsSince, watch, watchAll } from '../src/library/watch.js'
+import { annotateTurn, liveIn, renderLive, watchLive } from '../src/library/live.js'
+import { continueTurn, send } from '../src/core/send.js'
 import { stop } from '../src/core/state.js'
+import { endingOf } from '../src/core/ending.js'
 import { native } from '../src/native.js'
 import { extendTurn, wrapTurn } from '../src/core/limits.js'
-import { approvalOf, approvalsIn, expireApproval, postApproval, readEvents, refuseApproval, settleApproval } from '../src/core/spore-dir.js'
+import { approvalOf, approvalsIn, attemptOutbox, DATA_DIR, databaseOf, expireApproval, inboxRequest, lastEventSeq, outbox, postApproval, readEvents, readInbox, refuseApproval, settleApproval, settleOutbox, turnOfMessage, turnSummary } from '../src/core/spore-dir.js'
 import { answerApproval, askApproval, endedText } from '../src/library/approvals.js'
 import { paused } from '../src/core/admission.js'
 import { SporeError } from '../src/observability/errors.js'
@@ -31,18 +35,23 @@ import { takeOutcome } from '../src/core/interactions.js'
 import { callerOf, reaches } from './config.js'
 
 const MAX_BODY = 32 * 1024 * 1024
-const ROUTE = /^\/v1\/spores(?:\/([^/]+)(?:\/(messages|deliveries|events|live|annotate|stop|wrap|extend|flush|approvals)(?:\/([0-9a-f]{12})(?:\/(posted|refused|answer|settled))?)?)?)?\/?$/
+const ROUTE = /^\/v1\/spores(?:\/([^/]+)(?:\/(messages|continue|deliveries|events|live|annotate|stop|wrap|extend|flush|approvals|outbox)(?:\/([0-9a-f]{12})(?:\/(posted|refused|answer|settled))?)?)?)?\/?$/
+const NUMBERED = /^\/v1\/spores\/([^/]+)\/(messages|outbox|turns)\/([1-9]\d{0,15})(?:\/(attempted|settled|files))?\/?$/
+const NUMBERED_ROUTES = { 'messages ': 'message', 'outbox attempted': 'outbox attempted', 'outbox settled': 'outbox settled', 'turns files': 'turn files' }
 const OUTCOME = /^\/v1\/spores\/([^/]+)\/interactions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/outcome\/?$/
 const DELIVERY = /^[A-Za-z0-9._:-]{1,128}$/
 const LEVELS = ['brief', 'plain', 'details']
 const PAYLOAD = 'payload.json'
 const OUTCOMES = ['confirmed', 'failed']
 const LATE = 'its deadline passed before it could be shown'
+const MOST_WAIT_S = 900
+const WAIT_TICK_MS = 250
 
 const STATUS = {
   API_UNAUTHORIZED: 401,
   NOT_A_WORKSPACE: 404,
   API_NOT_FOUND: 404,
+  OUTBOX_NOT_SERVED: 403,
   API_METHOD: 405,
   API_TOO_LARGE: 413,
   ADMISSION_FULL: 503,
@@ -146,7 +155,39 @@ export function createApiServer ({ api, env, log = () => {} }) {
     routing.add(delivered.judged)
     delivered.judged.finally(() => routing.delete(delivered.judged))
     log(`${caller.name} → ${basename(ws)} · ${delivery} · ${delivered.outcome}`)
-    return { status: 202, body: { delivery, outcome: delivered.outcome, started: delivered.started } }
+    return { status: 202, body: { delivery, outcome: delivered.outcome, started: delivered.started, inbox: inboxRequest(ws, options.requestId)?.inboxNo ?? null } }
+  }
+
+  const turnOf = (ws, turnNo) => {
+    const { record } = turnsSince(ws, turnNo - 1).ended[0]
+    return { turnNo: record.turnNo, stopReason: record.stopReason, ending: endingOf(record), output: record.output ?? null, deliverables: record.deliverables ?? [], deliverablesMore: record.deliverablesMore ?? 0 }
+  }
+
+  const served = (caller, ws, outboxNo) => {
+    const entry = outbox(ws).find(one => one.outboxNo === outboxNo)
+    if (!entry) throw failure('API_NOT_FOUND', `no outbox entry ${outboxNo} in this spore`)
+    const kind = entry.recipient.slice(0, entry.recipient.indexOf(':'))
+    if (!caller.serves.includes(kind)) throw failure('OUTBOX_NOT_SERVED', `outbox entry ${outboxNo} is for ${entry.recipient}, which "${caller.name}" does not serve`, `serves on a caller in api.json lists the kinds of place it delivers to, as ["${kind}"]`)
+  }
+
+  const files = async ({ response, ws, id, url }) => {
+    const path = url.searchParams.get('path')
+    const turn = turnsSince(ws, id - 1).ended[0]
+    if (turn?.record.turnNo !== id) throw failure('API_NOT_FOUND', `no turn ${id} in this spore`)
+    const handed = (turn.record.deliverables ?? []).find(file => file.path === path)
+    if (!handed) throw failure('API_NOT_FOUND', `turn ${id} handed back no ${JSON.stringify(path)}`, 'path is one of the turn\'s deliverables, as it is written there')
+    const out = realpathSync(join(ws, DATA_DIR, 'out'))
+    const full = join(ws, handed.path)
+    const size = statSync(full, { throwIfNoEntry: false })
+    if (!size?.isFile() || !realpathSync(full).startsWith(out + sep)) throw failure('API_NOT_FOUND', `${handed.path} is no longer there`, 'a later turn, or the spore\'s operator, removed it')
+    response.writeHead(200, { 'content-type': handed.mime ?? 'application/octet-stream', 'content-length': size.size, 'cache-control': 'no-store' })
+    await pipeline(createReadStream(full), response)
+  }
+
+  const waitOf = (url) => {
+    const asked = url.searchParams.get('wait') ?? '0'
+    if (!/^\d+$/.test(asked) || Number(asked) > MOST_WAIT_S) throw failure('API_BAD_REQUEST', `wait is how many seconds to hold the request, at most ${MOST_WAIT_S} — not ${asked}`)
+    return Number(asked)
   }
 
   const sporeOf = (caller, name) => {
@@ -178,6 +219,29 @@ export function createApiServer ({ api, env, log = () => {} }) {
         .filter(row => reaches(caller, row.name))
       return { status: 200, body: { spores: reached } }
     },
+    'GET all outbox': async ({ response, caller, url }) => {
+      const state = url.searchParams.get('state') ?? undefined
+      const wait = waitOf(url)
+      const { home } = readConfig(CONFIG_FILE)
+      const reached = list({ configFile: CONFIG_FILE }).workspaces.filter(row => row.from === home && reaches(caller, basename(row.ws))).map(row => row.ws)
+      const cursors = Object.fromEntries(reached.map(ws => [ws, { seq: lastEventSeq(ws), turn: turnSummary(ws).lastTurnNo, database: databaseOf(ws) }]))
+      const owed = () => reached.flatMap(ws => caller.serves.flatMap(kind => outbox(ws, { kind, state }))
+        .sort((a, b) => a.outboxNo - b.outboxNo)
+        .map(entry => ({ spore: basename(ws), ...entry, turn: turnOf(ws, entry.turnNo) })))
+      let found = owed()
+      if (!found.length && wait) {
+        const leaving = new AbortController()
+        response.on('close', () => leaving.abort())
+        const timer = setTimeout(() => leaving.abort(), wait * 1000)
+        for await (const item of watchAll(reached, { cursors, signal: leaving.signal })) {
+          if (!item.turn) continue
+          found = owed()
+          if (found.length) break
+        }
+        clearTimeout(timer)
+      }
+      return { status: 200, body: { outbox: found } }
+    },
     'GET spore': ({ ws }) => ({ status: 200, body: show({ ws, configFile: CONFIG_FILE }) }),
     'GET live': ({ ws, url }) => {
       const level = url.searchParams.get('level') ?? 'plain'
@@ -194,11 +258,53 @@ export function createApiServer ({ api, env, log = () => {} }) {
         requestId: asked.requestId,
         replyTo: asked.replyTo,
         from: asked.from,
+        next: asked.next === true,
         traceparent: formatTraceparent(span) ?? undefined,
         env,
         configFile: CONFIG_FILE
       })
-      return { status: 202, body: { inbox: sent.inbox, started: sent.started, repeated: Boolean(sent.repeated) } }
+      return { status: 202, body: { inbox: sent.inbox, started: sent.started, repeated: Boolean(sent.repeated), seq: lastEventSeq(ws) } }
+    },
+    'GET message': async ({ response, ws, id, url }) => {
+      const [entry] = readInbox(ws, { after: id - 1, upto: id })
+      if (!entry) throw failure('API_NOT_FOUND', `no message ${id} was said to this spore`)
+      const until = Date.now() + waitOf(url) * 1000
+      const leaving = new AbortController()
+      response.on('close', () => leaving.abort())
+      let found = turnOfMessage(ws, entry)
+      while (!found && !leaving.signal.aborted && Date.now() < until) {
+        await sleep(WAIT_TICK_MS)
+        found = turnOfMessage(ws, entry)
+      }
+      return { status: 200, body: found ? { read: found.read, turn: { ...found.turn, ending: endingOf(found.turn) } } : { read: false, turn: null } }
+    },
+    'GET outbox': ({ caller, ws, url }) => {
+      const state = url.searchParams.get('state') ?? undefined
+      const entries = caller.serves.flatMap(kind => outbox(ws, { kind, state })).sort((a, b) => a.outboxNo - b.outboxNo)
+      return { status: 200, body: { outbox: entries.map(entry => ({ ...entry, turn: turnOf(ws, entry.turnNo) })) } }
+    },
+    'POST outbox attempted': ({ caller, ws, id }) => {
+      served(caller, ws, id)
+      return { status: 200, body: { attempted: attemptOutbox(ws, id) } }
+    },
+    'POST outbox settled': async ({ request, response, caller, ws, id }) => {
+      served(caller, ws, id)
+      const { refused } = await jsonOf(request, response)
+      if (refused !== undefined && !isText(refused)) throw failure('API_BAD_REQUEST', 'refused is why the place would not take it, in a sentence', '{ "refused"?: "…" }')
+      return { status: 200, body: { settled: settleOutbox(ws, id, { refused }) } }
+    },
+    'POST continue': async ({ request, response, ws, span }) => {
+      const asked = await jsonOf(request, response)
+      const went = continueTurn(ws, {
+        requestId: asked.requestId,
+        replyTo: asked.replyTo,
+        from: asked.from,
+        traceparent: formatTraceparent(span) ?? undefined,
+        env,
+        configFile: CONFIG_FILE
+      })
+      if (went.refused) return { status: 200, body: { started: false, refused: went.refused } }
+      return { status: 202, body: { started: went.started, inbox: went.inbox ?? null } }
     },
     'POST approvals': async ({ request, response, ws }) => {
       const asked = await jsonOf(request, response)
@@ -265,10 +371,10 @@ export function createApiServer ({ api, env, log = () => {} }) {
     },
     'POST annotate': async ({ request, response, ws }) => ({ status: 200, body: annotateTurn(ws, (await jsonOf(request, response)).text) }),
     'POST stop': async ({ request, response, ws }) => {
-      const { replyTo } = await jsonOf(request, response)
+      const { replyTo, requestId } = await jsonOf(request, response)
       const problem = replyTo === undefined ? null : typeof replyTo === 'string' ? native.replyToProblem(replyTo) : `got ${JSON.stringify(replyTo)}`
       if (problem) throw failure('API_BAD_REQUEST', 'replyTo is not a conversation', problem)
-      return { status: 200, body: stop(ws, { replyTo }) }
+      return { status: 200, body: stop(ws, { replyTo, requestId }) }
     },
     'POST outcome': async ({ request, response, ws, id }) => ({ status: 200, body: takeOutcome(ws, id, await jsonOf(request, response), { env, configFile: CONFIG_FILE }) }),
     'POST wrap': async ({ request, response, ws }) => ({ status: 200, body: wrapTurn(ws, (await jsonOf(request, response)).wait) }),
@@ -286,6 +392,7 @@ export function createApiServer ({ api, env, log = () => {} }) {
     const after = Number(url.searchParams.get('after') ?? 0)
     if (!Number.isInteger(after) || after < 0) throw failure('API_BAD_REQUEST', 'after is the seq of the last event seen, a whole number')
     response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+    response.flushHeaders()
     if (url.searchParams.get('follow') === 'false') {
       for (const event of readEvents(ws, { after })) response.write(JSON.stringify(event) + '\n')
       response.end()
@@ -294,6 +401,17 @@ export function createApiServer ({ api, env, log = () => {} }) {
     const leaving = new AbortController()
     request.on('close', () => leaving.abort())
     for await (const event of watch(ws, { after, signal: leaving.signal })) response.write(JSON.stringify(event) + '\n')
+    response.end()
+  }
+
+  const following = async ({ request, response, ws, url }) => {
+    const level = url.searchParams.get('level') ?? 'plain'
+    if (!LEVELS.includes(level)) throw failure('API_BAD_REQUEST', `level is ${LEVELS.join(', ')} — not ${level}`)
+    response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+    response.flushHeaders()
+    const leaving = new AbortController()
+    request.on('close', () => leaving.abort())
+    for await (const item of watchLive(ws, { level, signal: leaving.signal })) response.write(JSON.stringify(item) + '\n')
     response.end()
   }
 
@@ -306,8 +424,15 @@ export function createApiServer ({ api, env, log = () => {} }) {
     const url = new URL(request.url, 'http://spore')
     const outcome = OUTCOME.exec(url.pathname)
     const found = ROUTE.exec(url.pathname)
-    const [, name, action, id, step] = outcome ? [outcome[0], outcome[1], 'outcome', outcome[2]] : found ?? []
-    const route = outcome ? 'outcome' : !found || (id && action !== 'approvals') ? null : !name ? 'spores' : step ? `approval ${step}` : id ? 'approval' : action ?? 'spore'
+    const numbered = NUMBERED.exec(url.pathname)
+    const [, name, action, id, step] = numbered
+      ? [numbered[0], numbered[1], numbered[2], Number(numbered[3]), numbered[4]]
+      : outcome ? [outcome[0], outcome[1], 'outcome', outcome[2]] : found ?? []
+    const route = /^\/v1\/outbox\/?$/.test(url.pathname)
+      ? 'all outbox'
+      : numbered
+        ? NUMBERED_ROUTES[`${action} ${step ?? ''}`] ?? null
+        : outcome ? 'outcome' : !found || (id && action !== 'approvals') ? null : !name ? 'spores' : step ? `approval ${step}` : id ? 'approval' : action ?? 'spore'
     const span = startSpan(`spore.api.${route ?? 'unknown'}`, { 'http.method': request.method, ...(name ? { 'spore.name': name } : {}) }, parseTraceparent(request.headers.traceparent))
     const traceparent = formatTraceparent(span)
     let caller = null
@@ -320,6 +445,17 @@ export function createApiServer ({ api, env, log = () => {} }) {
       if (route === 'events') {
         if (request.method !== 'GET') throw failure('API_METHOD', `events are read with GET, not ${request.method}`)
         await events({ request, response, ws, url })
+        endSpanOk(span)
+        return
+      }
+      if (route === 'turn files') {
+        if (request.method !== 'GET') throw failure('API_METHOD', `a turn's files are read with GET, not ${request.method}`)
+        await files({ response, ws, id, url })
+        endSpanOk(span)
+        return
+      }
+      if (route === 'live' && request.method === 'GET' && url.searchParams.get('follow') === 'true') {
+        await following({ request, response, ws, url })
         endSpanOk(span)
         return
       }

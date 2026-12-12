@@ -13,8 +13,9 @@ import { closeSync, openSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 
 import { withSlot } from './admission.js'
+import { endingOf } from './ending.js'
 import { preparePlugins, upgradeDocs } from './plugins.js'
-import { enqueue, ERR_FILE, heldIn, inboxRequest, OUT_FILE, PLUGIN_ENV, releaseHeld } from './spore-dir.js'
+import { enqueue, ERR_FILE, heldIn, inboxRequest, OUT_FILE, PLUGIN_ENV, readInbox, releaseHeld } from './spore-dir.js'
 import { RUNNING, stateOf } from './state.js'
 import { turnEnv } from './turn-env.js'
 import { bytesOf, CONFIG_FILE, containing, followingDocs, MEMORY_FILE, readConfig, secondsOf, SOURCES_FILE } from '../library/config.js'
@@ -60,6 +61,10 @@ export const CHATGPT_HELPER = createRequire(import.meta.url).resolve('mohdel/cha
  * addressed messages. It starts nothing and is owed no answer, so it needs `from` and takes no
  * `replyTo`; whatever turn comes next reads it as what was said around it.
  *
+ * `next: true` is a message for the turn after the one running: that turn does not read it
+ * between its rounds, nor anything said after it, and the runner carries on to a turn that does.
+ * With nothing running it starts a turn as any message does.
+ *
  * `requestId` makes sending again safe for a sender that may lose track — a relay restarting
  * over updates it already passed on: the message is taken once, and `repeated` says this was
  * the second time. One a finished turn has already read starts nothing, since there is nothing
@@ -68,12 +73,12 @@ export const CHATGPT_HELPER = createRequire(import.meta.url).resolve('mohdel/cha
  *
  * @returns {{ ws: string, started: boolean, pid: number|null, inbox: number, repeated: boolean }}
  */
-export function send (ws, message, { attach = [], schedule, hook, from, traceparent, requestId, replyTo, overheard = false, approval, start: starting = true, debug = false, env = process.env, configFile = CONFIG_FILE } = {}) {
+export function send (ws, message, { attach = [], schedule, hook, from, traceparent, requestId, replyTo, overheard = false, approval, next = false, start: starting = true, debug = false, env = process.env, configFile = CONFIG_FILE } = {}) {
   const workspace = resolve(ws)
   const known = requestId === undefined ? null : inboxRequest(workspace, requestId)
   if (known?.consumed) return { ws: workspace, started: false, pid: null, inbox: known.inboxNo, repeated: true }
   if (overheard) return { ws: workspace, started: false, pid: null, ...enqueue(workspace, message, { attach, from, traceparent, requestId, replyTo, overheard }) }
-  if (!starting) return { ws: workspace, started: false, pid: null, ...enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval }) }
+  if (!starting) return { ws: workspace, started: false, pid: null, ...enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval, next }) }
   const inInbox = (err) => {
     err.detail = `${err.detail ?? err.message} — the message is in the inbox, and the next turn reads it`
     return err
@@ -84,7 +89,7 @@ export function send (ws, message, { attach = [], schedule, hook, from, tracepar
   if (stateOf(workspace).state !== RUNNING) {
     const plugins = preparePlugins(workspace, { config: readConfig(configFile) })
     return withSlot(configFile, slot => {
-      const said = enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval })
+      const said = enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval, next })
       try {
         return start(slot, plugins, said)
       } catch (err) {
@@ -93,7 +98,7 @@ export function send (ws, message, { attach = [], schedule, hook, from, tracepar
     })
   }
 
-  const said = enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval })
+  const said = enqueue(workspace, message, { attach, schedule, hook, from, traceparent, requestId, replyTo, approval, next })
   // Looked at again after appending, because the runner may have let go in between. It
   // looks at the inbox again after it lets go, so a message is read by it or finds the
   // lock free here, unless the turn failed or a signal nobody asked for ended it: then it
@@ -118,6 +123,32 @@ export function wake (ws, { env = process.env, configFile = CONFIG_FILE } = {}) 
   if (stateOf(workspace).state === RUNNING) return { ws: workspace, started: false, pid: null }
   const plugins = preparePlugins(workspace, { config: readConfig(configFile) })
   return withSlot(configFile, slot => ({ ws: workspace, started: true, pid: startRunner(workspace, { slot, plugins, env, configFile }) }))
+}
+
+/** What a spore is told when it is asked to go on and nothing new is said. */
+export const CARRY_ON = 'Carry on from where the last turn stopped.'
+
+/**
+ * A turn started to go on with what the last one left. Where it left a message unread — a turn
+ * that failed before reading it — the turn is started for that message and nothing is said.
+ * Otherwise `CARRY_ON` is sent as `send` sends, with its options, so the answer goes where
+ * `replyTo` says. Nothing starts, and `refused` says why, while a turn runs (`running`), before
+ * any turn (`nothing`), after a question (`question`: it waits for a reply) and after a turn that
+ * finished (`finished`).
+ *
+ * @returns {{ ws: string, started: boolean, pid: number|null, inbox?: number, repeated?: boolean, refused?: string }}
+ */
+export function continueTurn (ws, options = {}) {
+  const workspace = resolve(ws)
+  const refused = (why) => ({ ws: workspace, started: false, pid: null, refused: why })
+  const state = stateOf(workspace)
+  if (state.state === RUNNING) return refused('running')
+  if (readInbox(workspace).some(entry => !entry.consumed && entry.asks)) return wake(workspace, options)
+  if (!state.last) return refused('nothing')
+  const { kind } = endingOf(state.last)
+  if (kind === 'question') return refused('question')
+  if (kind === 'answer' || kind === 'quiet') return refused('finished')
+  return send(workspace, CARRY_ON, options)
 }
 
 const startsNone = (row) => JSON.parse(row.entry).startsTurn === false

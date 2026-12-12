@@ -24,11 +24,11 @@ export const typedError = (error) => new SporeError(error?.message || 'broker ca
   retryAfterMs: error?.retryAfterMs
 })
 
-export function request (socketPath, { key, method, path, body, what, signal }) {
+export function request (socketPath, { key, method, path, body, what, signal, headers: named = {} }) {
   return new Promise((resolve, reject) => {
     const cancelled = () => new SporeError('operation cancelled', { type: 'OPERATION_CANCELLED', detail: `${what} ${path} was aborted`, severity: 'info' })
     if (signal?.aborted) return reject(cancelled())
-    const headers = { [KEY_HEADER]: key, ...(body ? { 'content-type': 'application/json' } : {}) }
+    const headers = { [KEY_HEADER]: key, ...named, ...(body ? { 'content-type': 'application/json' } : {}) }
     const req = http.request({ socketPath, path, method, headers }, (res) => {
       const chunks = []
       res.on('data', chunk => chunks.push(chunk))

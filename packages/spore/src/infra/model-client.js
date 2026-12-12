@@ -48,13 +48,14 @@ export async function createModelClient ({ socketPath, modelIds, key, tracksTree
   const info = new Map()
   for (const modelId of modelIds) info.set(modelId, await ask(socketPath, key, 'POST', '/spore/info', { model: modelId }))
 
-  const ledger = { own: 0, children: 0, ownRounds: 0, childRounds: 0 }
+  const ledger = { own: 0, children: 0, ownRounds: 0, childRounds: 0, cells: {} }
   // The runner counts the tree, and the root agent's share of it by the answers it marks.
   const settle = async () => {
-    const { spend, rounds, own, ownRounds } = await ask(socketPath, key, 'GET', '/spore/spend')
+    const { spend, rounds, own, ownRounds, cells } = await ask(socketPath, key, 'GET', '/spore/spend')
     ledger.children = Math.max(0, spend - own)
     ledger.ownRounds = ownRounds
     ledger.childRounds = rounds - ownRounds
+    ledger.cells = cells
     return ledger
   }
   const keyed = { [KEY_HEADER]: key }
@@ -64,6 +65,8 @@ export async function createModelClient ({ socketPath, modelIds, key, tracksTree
 
   return {
     ...(tracksTree ? { ledger, spend: settle } : {}),
+    // A cell says its turn is over, so its root can show how many of a fan-out have ended.
+    ...(precursor ? { ended: () => request(socketPath, { key, method: 'POST', path: '/spore/ended', what: 'model socket', headers: named }) } : {}),
     use (modelId) {
       return {
         id: modelId,

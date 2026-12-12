@@ -193,18 +193,33 @@ pub fn lock_holder(ws: String) -> napi::Result<Option<u32>> {
 
 #[napi(object)]
 pub struct Stopped {
-    pub pid: u32,
+    pub pid: Option<u32>,
     pub marked: bool,
+    pub refused: Option<String>,
 }
 
-/// SIGTERM to whoever holds the workspace's lock, its mark first; what it reached, or null.
+/// SIGTERM to whoever holds the workspace's lock, its mark first; what it reached, null when
+/// nothing runs, and `refused` when `request` names a message the running turn is not answering.
 #[napi]
-pub fn stop_holder(ws: String, reply_to: Option<String>) -> napi::Result<Option<Stopped>> {
-    let stopped = workspace::stop_holder(Path::new(&ws), reply_to.as_deref()).map_err(failed)?;
-    Ok(stopped.map(|stopped| Stopped {
-        pid: stopped.pid,
-        marked: stopped.marked,
-    }))
+pub fn stop_holder(
+    ws: String,
+    reply_to: Option<String>,
+    request: Option<String>,
+) -> napi::Result<Option<Stopped>> {
+    let stopped = workspace::stop_holder(Path::new(&ws), reply_to.as_deref(), request.as_deref())
+        .map_err(failed)?;
+    Ok(match stopped {
+        Err(why) => Some(Stopped {
+            pid: None,
+            marked: false,
+            refused: Some(why.to_string()),
+        }),
+        Ok(stopped) => stopped.map(|stopped| Stopped {
+            pid: Some(stopped.pid),
+            marked: stopped.marked,
+            refused: None,
+        }),
+    })
 }
 
 /// SIGTERM to whoever holds the workspace's lock, with no mark; the pid signalled, or null.

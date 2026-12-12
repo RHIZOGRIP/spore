@@ -210,7 +210,7 @@ export async function runSpore ({
   // Read once a round rather than watched: a burst arrives as one message, and a turn
   // that is between model calls is the only moment it is safe to change what it is doing.
   const interject = () => {
-    const said = readInboxFrom(WS, inboxAt)
+    const said = readInboxFrom(WS, inboxAt, { midTurn: true })
     if (said.at !== inboxAt) events.emit('inbox_read', { inboxTo: said.at })
     inboxAt = said.at
     person ??= said.person
@@ -253,6 +253,21 @@ export async function runSpore ({
   // rather than estimated: what the turn record holds against the bound.
   let historySent = null
   if (carried !== null) events.on('usage', ({ input, cacheRead, cacheWrite }) => { historySent ??= input + cacheRead + cacheWrite })
+  // A fan-out runs inside one call, which says nothing until it ends: each heartbeat of a call,
+  // the runner is asked how many cells of each precursor have started and ended.
+  if (mo.spend) {
+    let told = '[]'
+    events.on('heartbeat', ({ phase }) => {
+      if (phase !== 'tool') return
+      mo.spend().then(({ cells }) => {
+        const now = Object.entries(cells).map(([precursor, { started, ended }]) => ({ precursor, started, ended }))
+        if (JSON.stringify(now) === told) return
+        told = JSON.stringify(now)
+        events.emit('cells', { cells: now })
+      }).catch(err => logger.warn({ err: err.message }, '[spore] cannot read how many cells have started'))
+    })
+  }
+  events.emit('turn_start', { startedAt: turnStartedAt })
   events.emit('inbox_read', { inboxTo: inboxAt })
   let { fns, defs, run } = makeTools(WS, maxOutput, trail, {
     traceparent: formatTraceparent(sporeDispatchSpan),

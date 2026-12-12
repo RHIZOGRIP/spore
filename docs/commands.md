@@ -172,12 +172,15 @@ and removes what was made, ignored files apart. Neither tells the spore's change
 spore send <name> <message>
 spore send <name> <message> --attach <file>       # repeatable
 spore send <name> <message> --request-id <id>
+spore send <name> <message> --next                # for the turn after the one running
 ```
 
 Starts a turn, or lands in the one running, where the agent reads it between rounds. The command
 then follows the turn and prints the answer on stdout. Ctrl-C leaves the turn running.
 
 - A message to a spore that stopped on a question is the answer to that question.
+- `--next` keeps the message, and anything sent after it, out of the running turn: the spore
+  reads them in a turn of their own once the running one has answered.
 - `spore send <name> stop` asks the agent to wrap up with what it has. Nothing reads a message
   for a keyword: the agent decides what it means.
 - `--attach` sends a file with the message; the agent reads it where it lands.
@@ -195,6 +198,20 @@ spore attach <name> --json --after <seq>
 
 Follows the turn that is running, and exits as it ends. With no turn running, it prints the last
 50 lines of the last one; `-n` sets how many.
+
+### `spore continue`
+
+```bash
+spore continue <name>
+```
+
+Starts a turn that goes on with what the last one left, and follows it as `spore send` does. After
+a turn that ended at a limit, was stopped or failed, the spore is told to carry on from where it
+stopped. Where the last turn left a message unread — it failed before reading it — the turn is
+started for that message and nothing is said.
+
+It starts nothing, and exits 1 saying why, while a turn runs, before the spore's first turn, after
+a question (answer it with `spore send`), and after a turn that finished.
 
 ### `spore stop`
 

@@ -6,7 +6,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { stateOf, stateWord, stop } from '../src/core/state.js'
-import { acquireLock, hostState, releaseLock, writeOutcome, writeTurnRecords } from '../src/core/spore-dir.js'
+import { acquireLock, enqueue, hostState, releaseLock, writeOutcome, writeTurnRecords } from '../src/core/spore-dir.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '.state-workspaces')
 const SPORE_DIR = pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), '../src/core/spore-dir.js')).href
@@ -119,6 +119,21 @@ describe('stopping a spore', () => {
     await once(holder.stdout, 'data')
     const ended = once(holder, 'exit')
     expect(stop(ws)).toEqual({ stopped: true, pid: holder.pid, marked: true })
+    const [, signal] = await ended
+    expect(signal).toBe('SIGTERM')
+  })
+
+  it('stops, for a request, only a turn that answers its message', async () => {
+    const ws = spore('asked')
+    enqueue(ws, 'do it', { requestId: 'job:1' })
+    const holder = spawn(process.execPath, ['--input-type=module', '-e',
+      `import { acquireLock } from '${SPORE_DIR}'; acquireLock(process.argv[1]); process.stdout.write('held\\n'); setInterval(() => {}, 1000)`,
+      ws], { stdio: ['ignore', 'pipe', 'inherit'] })
+    await once(holder.stdout, 'data')
+    const ended = once(holder, 'exit')
+    expect(stop(ws, { requestId: 'job:9' })).toEqual({ stopped: false, pid: null, refused: 'unknown' })
+    expect(() => stop(ws, { requestId: '' })).toThrow(expect.objectContaining({ type: 'REQUEST_ID_INVALID' }))
+    expect(stop(ws, { requestId: 'job:1' })).toEqual({ stopped: true, pid: holder.pid, marked: true })
     const [, signal] = await ended
     expect(signal).toBe('SIGTERM')
   })

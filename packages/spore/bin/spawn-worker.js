@@ -139,6 +139,7 @@ try {
     cost: Math.round((result.usage?.cost || 0) * 1000000) / 1000000,
     elapsedMs: Date.now() - started
   })
+  await mo.ended().catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
   await shutdownOtel()
   process.exit(answered ? 0 : 1)
 } catch (err) {
@@ -147,6 +148,7 @@ try {
     ? err
     : new SporeError('the cell could not finish', { type: 'SPAWN_WORKER_FAILED', detail: err?.message })
   report({ precursor: plan.precursor.name, ws: where, answer: null, error: failure.toJSON() })
+  await mo.ended().catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
   await shutdownOtel()
   process.exit(1)
 }

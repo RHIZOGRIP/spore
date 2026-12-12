@@ -19,12 +19,13 @@ import { createRequire } from 'node:module'
 export const version = createRequire(import.meta.url)('../package.json').version
 
 // Saying something to a spore, and following what it does about it.
-export { release, send } from './core/send.js'
+export { CARRY_ON, continueTurn, release, send } from './core/send.js'
+export { continuationOf } from './core/continuation.js'
 export { fork, forkWorkspace, readFork } from './core/fork.js'
 export { watch, watchAll, turnsSince, outcome } from './library/watch.js'
 export { follow } from './library/follow.js'
 export { printable } from './library/printable.js'
-export { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive } from './library/live.js'
+export { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from './library/live.js'
 export { describeCall } from './core/call-table.js'
 
 // What exists, what one is, what it has done — the read verbs the `spore` command prints.
@@ -55,6 +56,7 @@ export { SIGN_IN_AGAIN as CHATGPT_SIGN_IN_AGAIN } from 'mohdel/chatgpt'
 
 // What one is doing now, stopping it, and running many at once.
 export { stateOf, stateWord, stop, RUNNING } from './core/state.js'
+export { endingOf, endingLine } from './core/ending.js'
 export { changeText, extendTurn, runningLines, wrapTurn } from './core/limits.js'
 export { runBatch } from './core/batch.js'
 

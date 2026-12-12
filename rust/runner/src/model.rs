@@ -6,7 +6,8 @@
 //! `POST /v1/call` and `POST /v1/embed` go to thin-gate's public `handle_call` and
 //! `dispatch_embed` over an embedded session pool, or, on a host that names a gate, to that gate
 //! through mohdel's client under the spore's `auth`; `POST /spore/info` answers a model's catalog
-//! entry from a session or the gate; `GET /spore/spend` is what the tree has settled.
+//! entry from a session or the gate; `GET /spore/spend` is what the tree has settled, and
+//! `POST /spore/ended` a cell saying its turn is over.
 //!
 //! A call runs to its end on a task of its own, whatever becomes of the connection that asked
 //! for it, and is counted there: nothing spore does stops a call, and the
@@ -69,6 +70,7 @@ struct Ledger {
     own_rounds: u64,
     cut: u64,
     by_precursor: BTreeMap<String, (f64, u64, BTreeSet<String>)>,
+    ended: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Who a call says made it: the root agent, a cell of a named precursor, or nobody — a program
@@ -500,11 +502,54 @@ impl Model {
     }
 
     fn spend(&self) -> Response<Body> {
+        let cells = self.cells();
         let ledger = self.ledger.lock().expect("ledger");
         json_response(
             StatusCode::OK,
-            &json!({ "spend": ledger.spend, "rounds": ledger.rounds, "own": ledger.own, "ownRounds": ledger.own_rounds }),
+            &json!({ "spend": ledger.spend, "rounds": ledger.rounds, "own": ledger.own, "ownRounds": ledger.own_rounds, "cells": cells }),
         )
+    }
+
+    /// The cells of each precursor that have called a model or said they ended, and how many
+    /// of them ended: what the tree's root shows of a fan-out while it runs.
+    fn cells(&self) -> Value {
+        let ledger = self.ledger.lock().expect("ledger");
+        let cells: serde_json::Map<String, Value> = ledger
+            .by_precursor
+            .iter()
+            .map(|(name, (_, _, started))| {
+                let ended = ledger.ended.get(name).map_or(0, BTreeSet::len);
+                (
+                    name.clone(),
+                    json!({ "started": started.len(), "ended": ended }),
+                )
+            })
+            .collect();
+        Value::Object(cells)
+    }
+
+    /// A cell saying its turn is over, however it ended. One that never called a model is
+    /// counted as started here, so none ends that did not start.
+    fn ended(&self, caller: &Caller) -> Response<Body> {
+        if let Caller::Precursor {
+            name,
+            cell: Some(cell),
+        } = caller
+        {
+            let mut ledger = self.ledger.lock().expect("ledger");
+            ledger
+                .by_precursor
+                .entry(name.clone())
+                .or_default()
+                .2
+                .insert(cell.clone());
+            ledger
+                .ended
+                .entry(name.clone())
+                .or_default()
+                .insert(cell.clone());
+        }
+        json_response(StatusCode::OK, &json!({}))
     }
 
     /// A terminal `done` is where a call's cost is known; every answer is a round.
@@ -882,6 +927,7 @@ async fn route(model: Arc<Model>, req: Request<Incoming>) -> Response<Body> {
         (&Method::POST, "/v1/embed") => model.embed(req).await,
         (&Method::POST, "/spore/info") => model.info(req).await,
         (&Method::GET, "/spore/spend") => model.spend(),
+        (&Method::POST, "/spore/ended") => model.ended(&caller(&req)),
         _ => not_found_response(&method, &path),
     }
 }
@@ -898,6 +944,29 @@ mod tests {
             Duration::from_secs(60),
             Upstream::Pool(rx),
         )
+    }
+
+    #[test]
+    fn counts_the_cells_of_a_precursor_that_started_and_those_that_said_they_ended() {
+        let m = model();
+        let cell = |cell: &str| Caller::Precursor {
+            name: "summarize".into(),
+            cell: Some(cell.into()),
+        };
+        m.count(0.1, true, &cell("a"));
+        m.count(0.1, true, &cell("b"));
+        assert_eq!(
+            m.cells(),
+            json!({ "summarize": { "started": 2, "ended": 0 } })
+        );
+        m.ended(&cell("a"));
+        m.ended(&cell("a"));
+        m.ended(&cell("c"));
+        m.ended(&Caller::Own);
+        assert_eq!(
+            m.cells(),
+            json!({ "summarize": { "started": 3, "ended": 2 } })
+        );
     }
 
     #[test]

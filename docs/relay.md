@@ -63,16 +63,22 @@ import { runService } from '@rhizogrip/spore/relay'
 - **The answer is formatted.** It goes to the adapter as Markdown, cut at a line under the platform's
   limit, a code block a piece ends inside closed and opened again in the next; what the relay says
   itself — status, notices — is plain.
-- **Commands**: `status`, `stop`, `wrap [10m]`, `extend <dimension> <amount>`, `flush`, and a help
+- **Commands**: `status`, `stop`, `continue`, `next <message>`, `wrap [10m]`, `extend <dimension> <amount>`, `flush`, and a help
   line for anything else. `stop` also sets aside what that conversation sent and no turn had read, once the
   stopped turn has ended, and says how many — with nothing running, what waited. What it says after
-  the `stop` gets a turn of its own. `flush` starts the
+  the `stop` gets a turn of its own. `continue` carries the spore on after a turn that ended at a
+  limit, was stopped or failed — its answer comes as a reply — and says why where there is nothing
+  to carry on. `next <message>` says the message for the turn after the one running: the running
+  turn does not read it, nor what is said after it, and the spore answers them in a turn of their
+  own. `status` adds, while a turn runs, what its `working…` message says. `flush` starts the
   spore's conversation over between turns, naming the person and the conversation as who asked, and
   is refused while a turn runs. In a conversation
   many people share, `stop`, `wrap`, `extend` and `flush` are for someone its `people` name by id or role —
   not everyone `"*"` lets talk; anyone else is told so, and the log says the line to add.
 - **A brief conversation is told what it asked and nothing of how the spore runs,** where the
-  routing says `brief`: `status` is the spore's state — `working`, `idle`, `paused`, how many
+  routing says `brief`. While a turn works it is shown the model's own note and each call by the
+  title its host gave it (`reading a file`, or a plugin's own wording), with how many ran and for
+  how long — never a call's detail, how it ended, a retry, or which limit was reached. `status` is the spore's state — `working`, `idle`, `paused`, how many
   messages wait — without its model, spend, turns or limits; an answer is posted without how the
   turn ended, and a turn without one says `no answer this time`, the stop reason going to the log;
   a limit's wrap shows as `wrapping up`; `wrap` says when it wraps and not when it stops; `extend` is
@@ -137,8 +143,8 @@ The live part, made once the credentials are proved:
 | `prepare(table, log)` | optional: what the platform readies, or checks, before anyone writes, for every conversation the routing names — Discord's roles and webhooks, Telegram's word that a group overhears while the bot hears only what is said to it |
 | `listen({ onMessage, onChoice, formOf, trace, signal, log, sleep })` | the transport, until `signal` aborts; awaits `onMessage` before confirming a message to the platform, and `onChoice` before confirming a press; for a platform that shows the fields only once a button is pressed (Discord's modal), `formOf({ conversation, data, person })` answers what the press is to fill in first — `{ option, fields }`, the option pressed and the fields as `ask` was given them, none for an option that skips them, or null where the press may not go on — taking nothing and saying nothing: a press with no fields, or one formOf answers null for, is handed to `onChoice` as it is, which takes or refuses it; calls `trace(what, raw)` with each delivery as the platform gave it, `what` naming it (`update 5`), before acting on it; throws an error the platform gave for good |
 | `aside(message, spore)` | optional: a line the spore is given after the text — Discord's pointer to the history it has not heard |
-| `post(conversation, text, { answering, for, markdown, as, turn, origin })` | posts, as a reply to the platform's message `answering` when it is not null — or as a plain new message where a conversation with one person reads in order without one (Slack's direct messages) — and with `markdown` rendered in the platform's own formatting; answers the new message's id. `as` is the spore speaking, or null for the bot itself; `for` is `[{ person, said }]`, whom the post is about, which a platform that cannot reply shows instead — and pings when it is the answer. The first post of a turn's answer also carries `turn`, `{ turnNo, stopReason }`, and `origin`, what said it when nobody in the conversation did (`schedule "digest"`), else null — for a platform whose reader is a program; in a brief conversation too, where the text leaves them out |
-| `edit(conversation, note, text, { for, live })` | where `can.edit`: edits a message the bot posted; an edit that changes nothing is not a failure. Where `can.live`, a `working…` message is also edited each time the running turn changes, `live` carrying it as data (`liveView`: its calls, notes and the answer so far) beside `text`, except in a brief conversation |
+| `post(conversation, text, { answering, for, markdown, as, turn, origin })` | posts, as a reply to the platform's message `answering` when it is not null — or as a plain new message where a conversation with one person reads in order without one (Slack's direct messages) — and with `markdown` rendered in the platform's own formatting; answers the new message's id. `as` is the spore speaking, or null for the bot itself; `for` is `[{ person, said }]`, whom the post is about, which a platform that cannot reply shows instead — and pings when it is the answer. The first post of a turn's answer also carries `turn`, `{ turnNo, stopReason, ending }` — `ending` being `endingOf` of the turn's record ([docs/library.md](library.md#endingof)), its `detail` null in a brief conversation — and `origin`, what said it when nobody in the conversation did (`schedule "digest"`), else null — for a platform whose reader is a program; in a brief conversation too, where the text leaves them out |
+| `edit(conversation, note, text, { for, live })` | where `can.edit`: edits a message the bot posted; an edit that changes nothing is not a failure. Where `can.live`, a `working…` message is also edited each time the running turn changes, `live` carrying it as data (`liveView`: its calls, notes and the answer so far) beside `text`; in a brief conversation the calls by title alone, with no notes |
 | `remove(conversation, note)` | where `can.remove` |
 | `upload(conversation, { path, mime }, caption, { as })` | where `can.upload` |
 | `react(conversation, message, emoji, was)` | where `can.react`: the bot's reaction on a person's message moved from `was` to `emoji`, either of them null for none |

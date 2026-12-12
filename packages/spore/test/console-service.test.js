@@ -264,7 +264,7 @@ conformance(harness, (ctx) => {
       await ctx.until(() => ctx.platform.events.after('1', 0, 100).some(event => event.type === 'quiet'))
       const shown = (await call('GET', '/conversations/1')).body.events.filter(event => ['reply', 'quiet'].includes(event.type))
       expect(shown).toEqual([
-        expect.objectContaining({ type: 'reply', text: 'schedule "digest"\n\ntwo new papers', answers: [], origin: 'schedule "digest"', turn: { turnNo: 1, stopReason: 'answer' } }),
+        expect.objectContaining({ type: 'reply', text: 'schedule "digest"\n\ntwo new papers', answers: [], origin: 'schedule "digest"', turn: { turnNo: 1, stopReason: 'answer', ending: { kind: 'answer', dimension: null, said: true, partial: false, error: null, detail: null } } }),
         expect.objectContaining({ type: 'quiet', origin: 'schedule "digest"', turn: { turnNo: 2, stopReason: 'quiet' } })
       ])
     })

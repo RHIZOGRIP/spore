@@ -70,7 +70,7 @@ import { startGate } from './model-server.js'
 import { answers, calls, scriptedMo } from './scripted-model.js'
 import { outsideRoot, withAuth } from './outside-ws.js'
 import { definitionWith } from '../../src/testing.js'
-import { approvalOf, outbox, readInbox, readLock, readTurns, saidOf, statePath as databaseOf } from '../../src/core/spore-dir.js'
+import { approvalOf, outbox, readEvents, readInbox, readLock, readTurns, saidOf, statePath as databaseOf } from '../../src/core/spore-dir.js'
 import { answerApproval } from '../../src/library/approvals.js'
 import { CONFIG_FILE } from '../../src/library/config.js'
 import { requestApproval } from '../../src/library/verbs.js'
@@ -486,14 +486,17 @@ export function conformance (harness, platformTests = () => {}) {
         expect(JSON.stringify(edits)).not.toContain('echo checked')
       })
 
-      it('is handed none for a brief conversation', async () => {
+      it('is handed, for a brief conversation, its calls by title and nothing of how they ran', async () => {
         routes({ [ONE]: { spore: 'triage', brief: true } })
         shaping = live
         reply = async (input, round) => round === 0 ? calls('wsexec', { command: 'sleep 0.4', out: 'data/slept.txt' }) : answers('slept')
         start()
         say({ conversation: ONE, text: 'sleep a little' })
         await until(() => posted(ONE, 'slept'))
-        expect(edits.every(view => view === null)).toBe(true)
+        const views = edits.filter(view => view !== null)
+        expect(views.some(view => view.calls.length === 1)).toBe(true)
+        expect(views.every(view => view.notes.length === 0 && view.wrapping === null && view.calls.every(call => call.ending === null && call.startedAt === null && call.durationMs === null))).toBe(true)
+        expect(JSON.stringify(edits)).not.toContain('sleep 0.4')
       })
     })
 
@@ -628,9 +631,9 @@ export function conformance (harness, platformTests = () => {}) {
         }
         start()
         say({ conversation: ONE, text: 'first' })
-        await until(() => asked === 1 && taken(ONE).length === 1)
+        await until(() => asked === 1 && taken(ONE).length === 1 && readEvents(ws).some(event => event.event === 'tool_start'))
         say({ conversation: ONE, text: harness.command('status') })
-        await until(() => posted(ONE, 'working'))
+        await until(() => posted(ONE, 'working\n· running a command'))
         stop(ws)
         await until(() => posted(ONE, 'no answer this time'))
         expect(posts(ONE).some(one => /cancelled/.test(one.text))).toBe(false)
@@ -735,9 +738,10 @@ export function conformance (harness, platformTests = () => {}) {
 
         say({ conversation: ONE, text: 'anything new?' })
         await until(() => posted(ONE, 'nothing new'))
+        const ending = { kind: 'answer', dimension: null, said: true, partial: false, error: null, detail: null }
         expect(options.filter(one => one.turn).map(({ turn, origin }) => ({ turn, origin }))).toEqual([
-          { turn: { turnNo: 1, stopReason: 'answer' }, origin: 'schedule "digest"' },
-          { turn: { turnNo: 3, stopReason: 'answer' }, origin: null }
+          { turn: { turnNo: 1, stopReason: 'answer', ending }, origin: 'schedule "digest"' },
+          { turn: { turnNo: 3, stopReason: 'answer', ending }, origin: null }
         ])
         expect(quiets).toHaveLength(1)
       })
@@ -1241,10 +1245,12 @@ export function conformance (harness, platformTests = () => {}) {
         say({ conversation: ONE, text: harness.command('status') })
         say({ conversation: ONE, text: harness.command('stop') })
         say({ conversation: ONE, text: harness.command('help') })
-        await until(() => posts(ONE).length === 3)
+        say({ conversation: ONE, text: harness.command('continue') })
+        await until(() => posts(ONE).length === 4)
         expect(posts(ONE)[0].text).toMatch(/^spore · anthropic\/claude-haiku-4-5\nidle · 0 turns · \$0\.0000/)
         expect(posts(ONE)[1].text).toBe('nothing is running')
         expect(posts(ONE)[2].text).toBe(spec.usage.help)
+        expect(posts(ONE)[3].text).toBe('it has had no turn to carry on')
         expect(readInbox(ws)).toEqual([])
       })
 

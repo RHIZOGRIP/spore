@@ -36,8 +36,8 @@ export const SCHEMA = EVENT_SCHEMA
  * what anything that bills, counts or closes a turn reads.
  */
 const CARRIED = [
-  'round', 'tool_start', 'tool_end', 'tool_block', 'wrap', 'unwrap', 'interject', 'inbox_read',
-  'heartbeat', 'mohdel_idle', 'stream', 'usage', 'complete', 'deliverables', 'recall', 'compaction_started', 'compaction', 'compaction_failed',
+  'turn_start', 'round', 'tool_start', 'tool_end', 'tool_block', 'wrap', 'unwrap', 'interject', 'inbox_read',
+  'heartbeat', 'cells', 'mohdel_idle', 'stream', 'usage', 'complete', 'deliverables', 'recall', 'compaction_started', 'compaction', 'compaction_failed',
   'estimate_drift', 'empty_completion', 'recovery', 'schedule_refused', 'answer_check', 'inconsistent_reply'
 ]
 

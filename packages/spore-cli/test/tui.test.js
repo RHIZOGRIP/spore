@@ -102,7 +102,7 @@ describe('applyEvent', () => {
     applyEvent(live, { event: 'stream', kind: 'message', delta: 'done' })
     expect(live.rounds).toBe(2)
     expect(live.notes).toEqual([{ kind: 'thought', text: 'let me look' }])
-    expect(live.calls).toEqual([{ callId: 'c1', name: 'read', args: { path: 'a' }, title: 'reading a file', category: 'read', detail: 'reading a', done: true, durationMs: 12, error: false }])
+    expect(live.calls).toEqual([{ callId: 'c1', name: 'read', args: { path: 'a' }, title: 'reading a file', category: 'read', detail: 'reading a', startedAt: null, done: true, durationMs: 12, error: false }])
     expect(live.text).toBe('done')
   })
 

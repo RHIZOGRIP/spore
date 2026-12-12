@@ -19,7 +19,7 @@ import { host } from '../src/vm.js'
 
 await host(process.argv.slice(2))
 
-const { differingDocs, fork, follow, followingDocs, grantOf, isWorkspace, lastEventSeq, loadEnvironment, mimeOf, printable, readConfig, readInbox, RUNNING, send, stateOf, stop, turnOfMessage, turnSummary, watch, workspaceFor, errorText } = await import('@rhizogrip/spore')
+const { continueTurn, differingDocs, endingOf, fork, follow, followingDocs, grantOf, isWorkspace, lastEventSeq, loadEnvironment, mimeOf, printable, readConfig, readInbox, RUNNING, send, stateOf, stop, turnOfMessage, turnSummary, watch, workspaceFor, errorText } = await import('@rhizogrip/spore')
 const { renderHeader } = await import('../src/dispatch.js')
 const { SERVICES } = await import('../src/services.js')
 
@@ -31,7 +31,7 @@ const DEFAULT_TAIL = 50
 
 const argv = minimist(process.argv.slice(2), {
   string: ['_', 'definition', 'from', 'sporangium', 'at', 'model', 'plugin', 'attach', 'request-id', 'after', 'since', 'until', 'tz', 'by', 'n', 'lines'],
-  boolean: ['debug', 'help', 'version', 'yes', 'replay', 'json', 'all', 'outdated', 'f', 'clear', 'report'],
+  boolean: ['debug', 'help', 'version', 'yes', 'replay', 'json', 'all', 'outdated', 'f', 'clear', 'report', 'next'],
   alias: { h: 'help', n: 'lines' }
 })
 
@@ -55,7 +55,9 @@ const VERBS = `Usage:
   spore fork <name> --at turn:<n> <new>     the same, as it stood after turn n
   spore fork <name> --at <call> <new> [--replay]  carry a turn on from one of its rounds, in a copy
   spore attach <name> [-n <lines>]          watch a turn that is already going
+  spore send <name> <message> --next        say it for the turn after the one running
   spore stop <name>                         SIGTERM it, mid-round
+  spore continue <name>                     carry on from a turn that stopped at a limit, was stopped or failed
   spore extend <name> wall 30m|cost 1.50|rounds 20  give the running turn more, up to its extend.<limit>
   spore wrap <name> [10m]                   ask the running turn to wrap up, now or in a while
   spore annotate <name> <line>|--clear      a line of yours under the running turn's header, wherever it is shown
@@ -144,10 +146,11 @@ const ALL = Infinity
 // subcommand for a verb that has them, `bare` being the one it runs without. A message, a
 // query, a reason to pause and a plugin's settings take every word left.
 const SHAPES = {
-  send: { flags: ['attach', 'request-id', 'json', 'debug'], most: ALL },
+  send: { flags: ['attach', 'request-id', 'next', 'json', 'debug'], most: ALL },
   fork: { flags: ['at', 'definition', 'replay', 'debug'], most: 2 },
   attach: { flags: ['n', 'lines', 'json', 'after'], most: 1 },
   stop: { flags: [], most: 1 },
+  continue: { flags: ['debug'], most: 1 },
   extend: withJson(3),
   wrap: withJson(2),
   annotate: withJson(ALL, 'clear'),
@@ -290,7 +293,7 @@ if (verb === 'here') {
   }
 }
 
-if (!['send', 'fork', 'attach', 'stop'].includes(verb)) {
+if (!['send', 'fork', 'attach', 'stop', 'continue'].includes(verb)) {
   const { manage } = await import('../src/dispatch.js')
   process.exit(await manage(verb, argv))
 }
@@ -299,8 +302,9 @@ if (!['send', 'fork', 'attach', 'stop'].includes(verb)) {
 // that takes stdout as the result is told apart from a turn that answered.
 function exitOf (turn) {
   if (!turn?.concluded) return 1
-  if (!turn.stopReason?.startsWith('soft:')) return 0
-  process.stderr.write(`\nspore: it wrapped up at its ${turn.stopReason.slice(5)} limit — the answer says what remains; send again to carry on\n`)
+  const { kind, dimension } = endingOf(turn)
+  if (kind !== 'soft') return 0
+  process.stderr.write(`\nspore: it wrapped up at its ${dimension} limit — the answer says what remains; send again to carry on\n`)
   return WRAPPED
 }
 
@@ -407,6 +411,35 @@ if (verb === 'attach') {
   process.exit(ended === 'detached' ? DETACHED : exitFor(ws))
 }
 
+if (verb === 'continue') {
+  if (!asked) fail('continue needs a spore — spore continue <name>, or . for the one here')
+  const ws = spore(asked)
+  let grant
+  let went
+  try {
+    grant = grantOf(ws)
+    went = continueTurn(ws, { replyTo: 'terminal', debug: argv.debug })
+  } catch (err) {
+    fail(errorText(err))
+  }
+  if (went.refused) {
+    console.error(`spore: ${{
+      running: `it is running — spore attach ${asked}`,
+      nothing: `it has had no turn to carry on — spore send ${asked} <message>`,
+      question: `it asked a question — answer it with spore send ${asked} <reply>`,
+      finished: 'its last turn finished, and nothing waits unread'
+    }[went.refused]}`)
+    process.exit(1)
+  }
+  if (went.started) renderHeader(ws, grant)
+  const ended = await follow(ws, { lines: 0, status: true })
+  if (ended === 'detached') {
+    process.stderr.write(`\nspore: still running — spore attach ${asked}\n`)
+    process.exit(DETACHED)
+  }
+  process.exit(exitFor(ws))
+}
+
 const ws = spore(asked || fail('send needs a spore and a message — spore send <name> <message>, or . for the one here'))
 
 const attached = (file) => {
@@ -440,7 +473,7 @@ let grant
 let sent
 try {
   grant = grantOf(ws)
-  sent = send(ws, message, { attach, requestId, replyTo: 'terminal', debug: argv.debug })
+  sent = send(ws, message, { attach, requestId, replyTo: 'terminal', next: argv.next === true, debug: argv.debug })
 } catch (err) {
   fail(errorText(err))
 }

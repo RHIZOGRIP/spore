@@ -22,6 +22,17 @@ describe('the inbox', () => {
     expect(existsSync(resolve(WS, 'spore.out'))).toBe(false)
   })
 
+  it('keeps a message said for the next turn, and what is said after it, from a turn reading between its rounds', () => {
+    enqueue(WS, 'now')
+    enqueue(WS, 'after this one', { next: true })
+    enqueue(WS, 'and this')
+    expect(readInbox(WS).map(said => [said.text, said.next])).toEqual([['now', false], ['after this one', true], ['and this', false]])
+    expect(readInboxFrom(WS, 0, { midTurn: true })).toMatchObject({ messages: [expect.stringContaining('now')], at: 1 })
+    expect(readInboxFrom(WS, 1, { midTurn: true })).toMatchObject({ messages: [], at: 1 })
+    expect(readInboxFrom(WS, 1)).toMatchObject({ messages: [expect.stringContaining('after this one'), expect.stringContaining('and this')], at: 3 })
+    expect(() => enqueue(WS, 'heard', { next: true, overheard: true, from: { name: 'Ada', id: 'chat:7', where: 'a group' } })).toThrow(expect.objectContaining({ type: 'NEXT_INVALID' }))
+  })
+
   it('is empty and readable before anyone has said anything', () => {
     expect(readInboxFrom(WS)).toEqual({ messages: [], at: 0, person: null })
   })

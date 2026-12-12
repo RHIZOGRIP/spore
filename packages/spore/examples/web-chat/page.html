@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>spore web chat</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  .you { font-weight: 600; margin-top: 1rem; }
+  .spore, #text { white-space: pre-wrap; }
+  .note, #running { color: #666; font-size: 0.9rem; }
+  #running ul { margin: 0.25rem 0; padding-left: 1.25rem; }
+  form { display: flex; gap: 0.5rem; margin-top: 1rem; }
+  input { flex: 1; font: inherit; padding: 0.4rem; }
+  button { font: inherit; }
+</style>
+<div id="messages"></div>
+<div id="running" hidden><div id="head"></div><ul id="calls"></ul><div id="notice"></div><div id="text"></div></div>
+<p><button id="continue" hidden>Continue</button> <button id="stop" hidden>Stop</button></p>
+<form id="say"><input name="text" autocomplete="off" placeholder="Say something" required><button>Send</button></form>
+<script>
+  const el = (id) => document.getElementById(id)
+  const line = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text })
+  const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+  const UNFINISHED = ['soft', 'hard', 'cancelled', 'error']
+  const said = (ending) => ({ soft: `it wrapped up at its ${ending.dimension} limit`, hard: `it stopped at its ${ending.dimension} limit`, cancelled: 'it was stopped', error: 'it failed' })[ending.kind]
+
+  let messages = []
+  let view = null
+  let text = ''
+
+  function draw () {
+    el('messages').replaceChildren(...messages.flatMap((message) => {
+      if (message.from === 'you') return [line('div', 'you', message.text)]
+      const files = (message.files ?? []).map((file) => Object.assign(line('a', 'note', file.path), { href: `/file?turn=${message.turnNo}&path=${encodeURIComponent(file.path)}` }))
+      const ended = said(message.ending)
+      return [line('div', 'spore', message.text ?? ''), ...files, ...(ended ? [line('div', 'note', ended)] : [])]
+    }))
+    el('running').hidden = view === null
+    if (view) {
+      const seconds = view.startedAt ? Math.round((Date.now() - Date.parse(view.startedAt)) / 1000) : 0
+      el('head').textContent = [`working… ${seconds}s`, view.headline, view.wrappingUp ? 'wrapping up' : null, view.heard ? 'heard you' : null].filter(Boolean).join(' · ')
+      el('calls').replaceChildren(...view.calls.map((call) => line('li', '', [call.title, call.done ? call.ending ?? 'done' : '…'].join(' — '))))
+      el('notice').textContent = [view.notice, view.stalled ? 'waiting on the model' : null].filter(Boolean).join(' · ')
+      el('text').textContent = text
+    }
+    const last = messages.at(-1)
+    el('stop').hidden = view === null
+    el('continue').hidden = view !== null || last?.from !== 'spore' || !UNFINISHED.includes(last.ending.kind)
+  }
+
+  new EventSource('/turn').onmessage = ({ data }) => {
+    const item = JSON.parse(data)
+    if (item.messages) messages = item.messages
+    if ('view' in item) view = item.view
+    if ('text' in item) text = item.text
+    if (item.add) text += item.add
+    if (item.ended) { view = null; text = '' }
+    draw()
+  }
+  setInterval(draw, 1000)
+
+  el('say').onsubmit = async (event) => {
+    event.preventDefault()
+    const input = event.target.elements.text
+    messages = [...messages, { from: 'you', text: input.value }]
+    draw()
+    await post('/say', { text: input.value })
+    input.value = ''
+  }
+  el('continue').onclick = () => post('/continue')
+  el('stop').onclick = () => post('/stop')
+</script>

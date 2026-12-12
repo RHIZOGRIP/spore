@@ -12,6 +12,7 @@ import minimist from 'minimist'
 
 import { lastSent, openChannel, PLUGIN_CALLS, readTreeKey, readTranscript } from '../src/core/spore-dir.js'
 import { buildContinuation } from '../src/core/continuation.js'
+import { endingOf } from '../src/core/ending.js'
 import { readFork } from '../src/core/fork.js'
 import { PLUGIN_READS } from '../src/core/plugins.js'
 import { openWorkspace } from '../src/core/workspace.js'
@@ -98,19 +99,20 @@ try {
 
   if (result.output != null) process.stdout.write(result.output.endsWith('\n') ? result.output : result.output + '\n')
 
-  if (result.stopReason === 'cancelled') {
+  const { kind, dimension } = endingOf(result)
+  if (kind === 'cancelled') {
     process.stderr.write(`spore: stopped after ${result.rounds} rounds — the turn is recorded and the workspace is intact\n`)
   }
-  if (result.stopReason === 'quiet') {
+  if (kind === 'quiet') {
     process.stderr.write(`spore: nothing to say — ${result.because}\n`)
   }
-  if (result.stopReason === 'question') {
+  if (kind === 'question') {
     process.stderr.write('spore: that is a question, not an answer — run spore again here with your reply\n')
   }
-  if (result.stopReason?.startsWith('soft:')) {
-    process.stderr.write(`spore: wrapped early — ${result.stopReason.slice(5)} limit reached; the answer above is what it had\n`)
+  if (kind === 'soft') {
+    process.stderr.write(`spore: wrapped early — ${dimension} limit reached; the answer above is what it had\n`)
   }
-  if (result.stopReason?.startsWith('hard:')) {
+  if (kind === 'hard') {
     // No model call on this path: the thing that overran is what would answer.
     const { text, path } = buildContinuation(opened.ws, { stopReason: result.stopReason, spent: result.spent })
     process.stderr.write('\n' + text)

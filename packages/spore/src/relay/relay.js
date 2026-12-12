@@ -13,11 +13,11 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
-import { attemptOutbox, changeText, extendTurn, flush, isWorkspace, lastEventSeq, loadEnvironment, outbox, readConfig, readInbox, RUNNING, send, setAside, settleOutbox, stateOf, stop, turnsSince, watchAll, workspaceFor, wrapTurn, CONFIG_FILE, databaseOf, errorText } from '../index.js'
+import { attemptOutbox, changeText, continueTurn, extendTurn, flush, isWorkspace, lastEventSeq, loadEnvironment, outbox, readConfig, readInbox, RUNNING, send, setAside, settleOutbox, stateOf, stop, turnsSince, watchAll, workspaceFor, wrapTurn, CONFIG_FILE, databaseOf, endingOf, errorText } from '../index.js'
 import { createApprovals } from './approvals.js'
 import { EVERY, filesOf, namesOf, reactionsOf, routesOf, traceOf } from './bot-file.js'
 import { createDelivery } from './delivery.js'
-import { announce, endingOf, leftOut, notCome, originOf, pieces, reply, statusText, waiting } from './render.js'
+import { announce, endingTold, leftOut, notCome, originOf, pieces, reply, statusText, waiting } from './render.js'
 import { bytesText, sizeSpelling } from '../core/units.js'
 import { applyEvent, createLive, liveView, renderLive } from '../library/live.js'
 import { isZone, runningLimits } from '../core/spore-dir.js'
@@ -180,7 +180,22 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     }
   }
 
-  const obey = (conversation, ws, name, verb, args, brief, person) => {
+  const NOT_CARRIED_ON = {
+    running: 'it is working',
+    nothing: 'it has had no turn to carry on',
+    question: 'it asked a question — answer it',
+    finished: 'its last turn finished, and nothing waits unread'
+  }
+
+  const obey = (conversation, ws, name, verb, args, brief, person, from) => {
+    if (verb === 'continue') {
+      try {
+        const went = continueTurn(ws, { replyTo: `${prefix}${conversation}`, from, env, configFile })
+        return tell(conversation, went.refused ? NOT_CARRIED_ON[went.refused] : 'carrying on', name)
+      } catch (err) {
+        return tell(conversation, `not carried on — ${errorText(err)}`, name)
+      }
+    }
     if (verb === 'flush') {
       try {
         flush({ ws, by: `${person.name} in ${where(conversation)}` })
@@ -193,7 +208,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
       stopTurn(conversation, ws, name)
       return
     }
-    if (verb === 'status') return tell(conversation, statusText(ws, configFile, { brief }), name)
+    if (verb === 'status') return tell(conversation, statusText(ws, configFile, { brief, level: levelOf(conversation) }), name)
     if (verb === 'wrap') return change(conversation, () => wrapTurn(ws, args.trim() || undefined), name, brief)
     if (verb === 'extend' && !brief) {
       const [dimension, amount] = args.trim().split(/\s+/)
@@ -254,7 +269,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
    * they are shown what the turn does — or `react` where the platform cannot edit what it posted.
    * What the platform adds for one spore (`aside`) follows the text.
    */
-  const pass = (message, name, ws, { table, react }, attach) => {
+  const pass = (message, name, ws, { table, react }, attach, next = false) => {
     const { conversation } = message
     const routed = table.get(keyOf(conversation))
     const show = routed.show ?? (message.shared ? adapter.showShared : adapter.can.edit ? 'working' : 'react')
@@ -268,6 +283,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
         requestId: requestOf(message, name),
         replyTo: `${prefix}${conversation}`,
         from: fromOf(message),
+        next,
         ...(message.traceparent ? { traceparent: message.traceparent } : {}),
         env,
         configFile
@@ -379,7 +395,9 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     return attach
   }
 
-  const handle = async (message) => {
+  const handle = async (given) => {
+    const next = given.command?.verb === 'next' && Boolean(given.command.args)
+    const message = next ? { ...given, text: given.command.args, command: null } : given
     const { conversation } = message
     let read
     try {
@@ -435,10 +453,10 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
         log(`refused ${verb} from ${message.person.name} (${message.person.id}) in ${where(conversation)} — only someone its people name may ${verb} a turn: ${allow}`)
         return tell(conversation, `only the people this ${noun} lists may ${verb} a turn`, first.name)
       }
-      return obey(conversation, first.ws, first.name, verb, message.command.args ?? '', routed.brief, message.person)
+      return obey(conversation, first.ws, first.name, verb, message.command.args ?? '', routed.brief, message.person, fromOf(message))
     }
     const attach = message.files.length ? await gather(message, read.files, first.name) : []
-    for (const { name, ws } of reached) pass(message, name, ws, read, attach)
+    for (const { name, ws } of reached) pass(message, name, ws, read, attach, next)
   }
 
   const listen = () => adapter.listen({
@@ -579,10 +597,18 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     }
   }
 
+  const unshow = (ws) => {
+    clearTimeout(shown.get(ws)?.timer)
+    shown.delete(ws)
+  }
+
   const onEvent = (ws, event) => {
-    if (!state.pending[ws]?.length) return
-    if (!shown.has(ws)) shown.set(ws, { live: createLive({ startedAt: startedAtOf(ws) }), timer: null, at: 0 })
+    const of = shown.get(ws)?.turnId
+    if (event.event === 'turn_end' || (of && event.turnId && of !== event.turnId)) unshow(ws)
+    if (event.event === 'turn_end' || !state.pending[ws]?.length) return
+    if (!shown.has(ws)) shown.set(ws, { turnId: event.turnId, live: createLive({ startedAt: startedAtOf(ws) }), timer: null, at: 0 })
     const lines = shown.get(ws)
+    lines.turnId ??= event.turnId
     applyEvent(lines.live, event)
     if (lines.timer) return
     const now = Date.now()
@@ -688,7 +714,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     try {
       await delivery.to(conversation, async (attempt) => {
         const [first, ...rest] = pieces(text, adapter.limits.message)
-        await attempt(() => formatted(first, { answering, for: forOf(mine), as: name, turn: { turnNo: entry.turnNo, stopReason: turn.record.stopReason }, origin: askedHere ? null : originOf(heard) }))
+        await attempt(() => formatted(first, { answering, for: forOf(mine), as: name, turn: { turnNo: entry.turnNo, stopReason: turn.record.stopReason, ending: { ...endingOf(turn.record), ...(brief ? { detail: null } : {}) } }, origin: askedHere ? null : originOf(heard) }))
         for (const part of rest) await attempt(() => formatted(part, { as: name }))
         await hand(attempt, conversation, ws, name, handed, { brief, turnNo: entry.turnNo })
         for (const note of mine) {
@@ -733,7 +759,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
 
   /** How a turn ended, logged for the operator where a brief conversation is not told it. */
   const unsaid = (turn, conversation) => {
-    const ending = endingOf(turn.record)
+    const ending = endingTold(turn.record)
     if (ending) log(`turn ${turn.record.turnNo} ended ${ending} — not said in ${where(conversation)}, which is brief`)
   }
 
@@ -750,8 +776,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
   }
 
   const onTurn = async (ws, turn) => {
-    clearTimeout(shown.get(ws)?.timer)
-    shown.delete(ws)
+    if (shown.get(ws)?.turnId === turn.record.turnId) unshow(ws)
 
     const read = new Set(turn.asked.map(entry => entry.inboxNo))
     const left = (state.pending[ws] ?? []).filter(entry => !read.has(entry.inbox))

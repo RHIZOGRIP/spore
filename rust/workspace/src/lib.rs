@@ -570,19 +570,31 @@ pub struct Stopped {
 /// The mark goes first, and `reply_to` is whose queue it covers, none for a person with no
 /// conversation. A mark that cannot be written is said, and the signal still goes: nobody is
 /// refused a stop over a busy database.
-pub fn stop_holder(ws: &Path, reply_to: Option<&str>) -> io::Result<Option<Stopped>> {
+///
+/// With `request`, only the turn answering that message is stopped: the inner error says why
+/// another's was left alone (`state::mark_stop`), and a mark that cannot be written is an error
+/// with no signal, the mark being where that is checked.
+pub fn stop_holder(
+    ws: &Path,
+    reply_to: Option<&str>,
+    request: Option<&str>,
+) -> io::Result<Result<Option<Stopped>, &'static str>> {
     if let Some(reply_to) = reply_to {
         check_reply_to(reply_to).map_err(io::Error::other)?;
     }
     let Some(pid) = lock_holder(ws)? else {
-        return Ok(None);
+        return Ok(Ok(None));
     };
-    let marked = state::mark_stop(ws, reply_to);
-    if matches!(marked, Ok(true)) {
-        return Ok(Some(Stopped { pid, marked: true }));
-    }
-    let marked = marked.is_ok();
-    Ok(signal_holder(ws, libc::SIGTERM)?.map(|pid| Stopped { pid, marked }))
+    let marked = match state::mark_stop(ws, reply_to, request) {
+        Ok(Err(why)) => return Ok(Err(why)),
+        Ok(Ok(true)) => return Ok(Ok(Some(Stopped { pid, marked: true }))),
+        Ok(Ok(false)) => true,
+        Err(e) if request.is_some() => return Err(io::Error::other(e)),
+        Err(_) => false,
+    };
+    Ok(Ok(
+        signal_holder(ws, libc::SIGTERM)?.map(|pid| Stopped { pid, marked })
+    ))
 }
 
 /// SIGTERM to the holder with no mark: the turn ends as on a host going down, and what it left

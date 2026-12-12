@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import { CombinedAutocompleteProvider, Input, isKeyRelease, Markdown, matchesKey, ProcessTerminal, ScrollView, SelectList, truncateToWidth, TuiAltScreen, visibleWidth, VStack, wrapTextWithAnsi } from '@earendil-works/pi-tui'
-import { applyEvent, changeText, createLive, curate, durationText, errorText, extendTurn, flush, grantOf, list, liveIn, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
+import { applyEvent, changeText, createLive, curate, durationText, endingLine, errorText, extendTurn, flush, grantOf, list, liveIn, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
 import chalk from 'chalk'
 
 import { runningJob, scheduleLine } from '../src/dispatch.js'
@@ -134,7 +134,7 @@ class Conversation {
         for (const file of item.files) out.push(...lines(deliveredLine(file), width))
         if (item.more) out.push(dim(`and ${item.more} more in data/out/`))
       } else if (item.kind === 'end') {
-        const how = [item.stopReason, item.error].filter(Boolean).join(' · ')
+        const how = endingLine(item)
         const took = item.durationMs === null ? '' : ` · ${durationText(item.durationMs)}`
         const label = `── turn ${item.turnNo} · ${how} · ${item.rounds ?? 0} rounds · $${(item.treeUsd ?? 0).toFixed(4)}${took} `
         out.push(dim(truncateToWidth(label + '─'.repeat(Math.max(0, width - visibleWidth(label))), width)))
@@ -144,8 +144,11 @@ class Conversation {
     if (this.live) {
       out.push('')
       if (this.live.annotation) out.push(...lines(printable(this.live.annotation), width, dim))
+      if (this.live.headline && this.live.headline.source !== 'message') out.push(...lines(printable(this.live.headline.text), width, chalk.italic))
+      if (this.live.stalled) out.push(...lines(`waiting on the model — silent for ${durationText(this.live.stalled.sinceMs)}`, width, dim))
       for (const note of this.live.notes) out.push(...lines(printable(note.text), width, note.kind === 'thought' ? chalk.italic : dim))
       for (const call of this.live.calls) out.push(...(this.renderTool?.(call, { expanded: this.expanded, width }) ?? toolLine(call, { expanded: this.expanded, width })))
+      for (const { precursor, started, ended } of this.live.cells) out.push(...lines(`   ${printable(precursor)}: ${started} cell${started === 1 ? '' : 's'} started, ${ended} ended`, width, dim))
       if (this.live.text.trim()) {
         this.liveAnswer.setText(printable(this.live.text))
         if (this.live.notes.length || this.live.calls.length) out.push('')

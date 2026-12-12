@@ -9,27 +9,26 @@
  * service's log.
  */
 
+import { endingLine, endingOf } from '../core/ending.js'
 import { durationText } from '../core/units.js'
 import { runningLines } from '../core/limits.js'
 import { originLabel } from '../core/spore-dir.js'
 import { RUNNING } from '../core/state.js'
+import { liveIn, renderLive } from '../library/live.js'
 import { show } from '../library/verbs.js'
-
-const PLAIN_ENDINGS = new Set(['answer', 'question'])
 
 /** `text` with `&`, `<` and `>` as entities, which HTML and Slack's mrkdwn both take literally. */
 export const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const ending = (record) => [record.stopReason, record.error].filter(Boolean).join(' · ')
-
 /** How the turn ended, where a conversation is told it beside the answer — null for an answer, a question or quiet. */
-export const endingOf = (record) => PLAIN_ENDINGS.has(record.stopReason) || record.stopReason === 'quiet' ? null : ending(record)
+export const endingTold = (record) => ['answer', 'question', 'quiet'].includes(endingOf(record).kind) ? null : endingLine(record)
 
 export function reply ({ record }, { brief = false } = {}) {
   const { output } = record
-  if (output) return PLAIN_ENDINGS.has(record.stopReason) || brief ? output : `${output}\n\n— ${ending(record)}`
-  if (record.stopReason === 'quiet') return 'nothing to say'
-  return brief ? 'no answer this time' : `no answer · ${ending(record)}`
+  const { kind, partial } = endingOf(record)
+  if (output) return partial && !brief ? `${output}\n\n— ${endingLine(record)}` : output
+  if (kind === 'quiet') return 'nothing to say'
+  return brief ? 'no answer this time' : `no answer · ${endingLine(record)}`
 }
 
 /** What said the messages `asked` when nobody in the conversation did: `schedule "digest"`, `webhook "forge"`… */
@@ -49,7 +48,7 @@ export function announce ({ record, asked }, { brief = false } = {}) {
 
 /** A turn ended without reading this conversation's message, and nothing is running to read it. */
 export function waiting ({ record }, { brief = false } = {}) {
-  return `no answer yet${brief ? '' : ` · ${ending(record)}`} — your message waits for the next turn`
+  return `no answer yet${brief ? '' : ` · ${endingLine(record)}`} — your message waits for the next turn`
 }
 
 export const leftOut = (more) => `and ${more} more file${more === 1 ? '' : 's'} in data/out/, in the spore's workspace`
@@ -114,21 +113,31 @@ export function pieces (text, limit) {
 
 const waitingText = (n) => `${n} message${n === 1 ? '' : 's'} waiting`
 
-export function statusText (ws, configFile, { brief = false } = {}) {
+/** What the turn `ws` runs is doing, as its `working…` message says it at `level`; none when nothing runs. */
+const doing = (ws, level) => {
+  const running = liveIn(ws)
+  return running ? renderLive(running.live, { level }) : []
+}
+
+export function statusText (ws, configFile, { brief = false, level = brief ? 'brief' : 'plain' } = {}) {
   const one = show({ ws, configFile })
   if (brief) {
     const running = one.state === RUNNING
     return [
-      running ? 'working' : one.paused ? 'paused' : 'idle',
-      running && one.paused ? 'paused' : null,
-      one.waiting ? waitingText(one.waiting) : null
-    ].filter(Boolean).join(' · ')
+      [
+        running ? 'working' : one.paused ? 'paused' : 'idle',
+        running && one.paused ? 'paused' : null,
+        one.waiting ? waitingText(one.waiting) : null
+      ].filter(Boolean).join(' · '),
+      ...doing(ws, 'brief').slice(1)
+    ].join('\n')
   }
   return [
     `${one.name} · ${one.model}`,
     `${one.state}${one.draining ? ', finishing' : ''} · ${one.lastTurnNo} turns · ${one.billing !== null && one.billing.kind !== 'metered' ? `not metered · ${one.billing.label}` : `$${one.treeUsd.toFixed(4)}`}`,
+    ...doing(ws, level),
     ...(one.turnLimits ? runningLines(one.turnLimits, one.extend) : []),
-    one.last ? `last: ${[one.last.stopReason, one.last.error].filter(Boolean).join(' · ')}` : null,
+    one.last ? `last: ${endingLine(one.last)}` : null,
     one.waiting ? `${one.waiting} waiting` : null,
     one.paused ? `paused${one.paused.at ? ` since ${one.paused.at}` : ''}${one.paused.why ? ` (${one.paused.why})` : ''}` : null,
     one.held.length ? `${one.held.length} routed to wait` : null,

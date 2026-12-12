@@ -1104,6 +1104,16 @@ that finds the turn already `cancelled` and waiting on its calls writes its row 
 the signal would wait in the runner and stop the turn it carries on to. `spore pause` sends the
 signal with no row (`interrupt`), and what its stopped turns left stays asked.
 
+**A stop can be kept to one message's turn** (`stop`'s `requestId`). A stop names a workspace, and
+a caller that follows one message can act late: its turn has ended, the runner has carried on, and
+the stop would reach a turn that answers someone else. With the request id the row is written only
+while no finished turn has read that message — checked in the write itself — and otherwise nothing
+is marked or signalled, and the caller is told `answered`, or `unknown` for an id nothing was said
+under. That is as far as the workspace can tell. A follower is a reader with a cursor and leaves
+nothing behind, so two followers of one message are the same to it, and a follower that goes away
+stops nothing: which of several may stop a turn they share is theirs to settle
+([principle 17](PRINCIPLES.md#17-spore-watches-it-runs-no-central-service)).
+
 **What was overheard asks nothing** (`overheard` on the entry, `send`'s `overheard: true`): a
 message said where the spore is and not to it — in a group, around what is addressed to it. It is
 written with who said it and where and no `replyTo`, the schema refusing either way round, and it
@@ -1525,6 +1535,17 @@ it marks the descriptor close-on-exec (`check_slot`, `rust/runner/src/main.rs`),
 agent nor anything it runs holds the slot, and a process a tool leaves behind cannot keep one.
 A message to a turn already running takes no slot: it joins that turn through the inbox.
 
+**A message can be said for the next turn** (`send`'s `next`, an inbox entry's `next`). Joining
+the running turn is right for a correction and wrong for a second errand, which would be folded
+into work it has nothing to do with. An entry so marked is not read by a turn between its rounds,
+and neither is anything said after it: how far a spore has read is one position in its inbox, so a
+turn cannot read past a message and leave it. What is said after a message for the next turn
+therefore waits with it, in order, which is what a queue is. Nothing else changes: the entries are
+unread, so the runner carries on to a turn for them once the running one has answered, a `stop`
+from the place that said them sets them aside, and with nothing running the mark means nothing
+and the message starts a turn. The mark lives in the inbox so that it is one thing for every
+surface, and so that what waits is in the spore's own record and not in a relay's memory.
+
 **Refusing is spore's, waiting is the caller's.** Nothing keeps an order between spores. `runBatch` tries
 a refused start again on its next poll; `spore tick` holds a due schedule for a later pass;
 `spore send` and `spore fork` say so and stop; the chat plugins tell the chat it is busy; the
@@ -1588,8 +1609,34 @@ happened). `ask` and `quiet` are the only tools that end a turn. A soft limit wr
 agent to answer with what it has and say what is unfinished; a hard one stops it, and
 `buildContinuation()` assembles a record from the trail, the transcript and the files — no model
 call, since the model is what was stopped. Every ending leaves the same directory behind, so
-every one is continued the same way: `spore send` again, with the reply, the correction, or
-nothing new at all.
+every one is continued the same way: `spore send` again, with the reply or the correction.
+
+**Carrying on is a message like any other** (`continueTurn`, `spore continue`, `POST …/continue`).
+A surface that offers a "continue" needs one verb that is right after every ending, and the
+transcript already holds everything the next turn needs; so the verb says one fixed line,
+`CARRY_ON`, through `send`, and the turn it starts is an ordinary turn. Two cases differ. A turn
+that failed before reading its message left that message unread: the turn is started for it and
+nothing is said, since saying "carry on" would put a second message beside the one that was never
+answered. And where there is nothing to go on with — a turn runs, the last one finished, or it
+asked a question, whose answer is the person's to give — nothing starts and the caller is told
+which. Nothing is resumed mid-round and no call is run again: the continuation of a stopped turn
+is a new turn that reads what the stopped one left
+([principle 12](PRINCIPLES.md#12-a-soft-limit-asks-to-wrap-up-a-hard-limit-stops)). The record a
+hard limit leaves is at `calls/<runId>/continuation.md`, which `continuationOf(ws, record)` finds:
+derived from the record's run, not stored beside it.
+
+### How a turn ended is read once
+
+A stop reason is a string a surface would otherwise take apart itself: `soft:wall` cut at the
+colon, an answer at a soft limit told from a finished one by a prefix, a failure by the absence of
+an output. `endingOf(record)` (`src/core/ending.js`) is that reading, made once: the kind of ending,
+the limit it was at, whether the turn said anything, whether what it said is partial — an answer
+at a soft limit, or what a stopped turn had written — and the error with its detail. The state a
+spore is left in (`endedIn`), a relay's reply, the command's exit code and the agent's closing
+lines all read it, and a relay hands it to its adapter with the turn — without the detail in a
+brief conversation, a sentence that can name a path — so a surface whose reader is a program is
+given the ending as data and none parses the text of a reply. `endingLine(record)` is
+the one line that names an ending where it is shown as it is: `hard:cost`, `error · KILLED`.
 
 ### Answer checks
 
@@ -1843,6 +1890,19 @@ environment without the tokens.
 
 Each route is a verb, under `/v1`, JSON in and out, errors typed as the library's; the routes are
 in [INTEGRATION.md §The HTTP API](INTEGRATION.md#the-http-api).
+
+**A caller over HTTP reads no workspace and folds nothing.** What the library answers a program
+on the same machine, the API answers one elsewhere, so the program has no reason to reach into a
+workspace or to carry the runtime's arithmetic: which turn ended a message is a route
+(`turnOfMessage`), held open for the turn where the caller would otherwise follow the log to find
+it; the running turn is a route that streams the folded view (`watchLive`); the answers addressed
+to the places a caller serves are its to list, attempt and settle, by the `serves` that already
+scopes its approvals — across all its spores in one request that waits for the next, which is how
+a service learns a turn ended while nobody watched: the outbox is asked, and spore calls nobody; and a file a turn handed back is read by naming the turn and the path its
+deliverables give, never a path of the caller's choosing, so the route serves `data/out/` as that
+turn left it and nothing beside. Making and removing a spore stay off the API: a definition grants
+what an agent reads and whether it is confined, and a token that could write one would be a way
+onto the host.
 
 **One trace end to end.** A request's `traceparent` is the parent of its span
 (`spore.api.<route>`); a message is sent with that span's context, which its inbox entry keeps,
@@ -2539,8 +2599,11 @@ summaries), else the text it wrote before its latest call. Raw reasoning is neve
 **The default rendering** (`renderLive`) is what a surface without a layout of its own shows, in a
 few plain lines: `working…` with how many calls ran and, once a minute has passed, for how long; the
 headline, one line cut short; the call running now by its title; and why the turn is wrapping up.
-`plain` adds how that call ended — slow, an exit code, failed; `details` shows its detail, the path
-or the command; `brief` drops how it ended and which limit was reached. It never shows a bound, a
+`plain` adds how that call ended — slow, an exit code, failed — or, past a minute, how long it has
+run; what the loop is doing about its round, a retry or an answer sent back; and a model that has
+gone silent. `details` shows the call's detail, the path or the command; `brief` drops all `plain`
+adds and which limit was reached, and `liveView` at `brief` is that rendering as data and no more.
+It never shows a bound, a
 count against a total or spend: a bound reads as a promise, and a count as progress the work may not
 make. The terminal keeps its own layout, with the limits beside the turn, and an embedder may show
 more; both start from the same value.
@@ -2552,6 +2615,22 @@ so it reaches every surface as the turn's own events do, and goes with the turn:
 it, `null` takes it away, and the next turn starts without. Spore shows it under the header and
 never reads it; what it says, and when it changes, is the embedder's.
 
+**A fan-out is counted, not followed.** A cell's events are its own workspace's, and fifty cells'
+streams in their root's log would be fifty turns told as one. What the root's log carries is the
+count its runner already keeps: every model call a cell makes names its precursor and the cell, and
+a cell says when its turn is over (`POST /spore/ended` on the model socket, from the cell's worker,
+however it ended). While a call runs, the root agent asks the runner at each heartbeat and writes
+a `cells` event when the counts change, so the turn shows `summarize: 12 cells started, 9 ended`
+under the call that fans out. Started is a cell that has called a model or ended; a cell killed
+before its worker could say so stays started. There is no total: how wide a fan-out will be is its
+program's to know, and a count against a total is what the rendering never shows.
+
+**The value follows a runner from one turn into the next.** A turn opens with `turn_start`, which
+times it, and `turn_end` leaves the value as new, so a follower that only ever applies events is
+right when a runner carries straight on — it need not know where one turn stops, and cannot fold a
+turn's first events into the one before. A turn that failed before its agent started has a
+`turn_end` and no `turn_start`.
+
 Where it is shown, all from `liveIn(ws)` — the running turn folded from its events since the last
 turn ended, timed from the turn's own start, which a runner carrying on into a second turn does not
 share:
@@ -2562,7 +2641,11 @@ share:
   `details`, cleared before anything else is written there and when the turn ends; `attach` to a
   running turn starts there rather than replaying the tail of earlier turns;
 - **the API** answers `GET /v1/spores/<name>/live` with the value, its rendering at the level asked,
-  and the `seq` to follow on from;
+  and the `seq` to follow on from; with `follow=true` it streams the view instead (`watchLive`):
+  where the turn stands, then each change, the answer as what was added to it, and how the turn
+  ended. The fold runs on the host, so a page behind it appends text and replaces a view, and
+  holds no rule about which streamed text to drop. It takes no cursor: its first line is always
+  the whole of where the turn stands, which is what a page reloaded or a connection reopened needs;
 - **the terminal** keeps its own layout over the same value: every call with its arguments, the
   notes, the answer as it streams, the limits in its status line.
 

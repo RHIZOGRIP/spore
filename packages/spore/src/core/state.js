@@ -4,7 +4,8 @@
  * `stop` is the one act, and it reaches the runner through the same lock.
  */
 
-import { readLock, readPending, turnSummary } from './spore-dir.js'
+import { endingOf } from './ending.js'
+import { inboxRequest, readLock, readPending, storable, turnSummary } from './spore-dir.js'
 import { native } from '../native.js'
 
 export const RUNNING = 'running'
@@ -44,14 +45,12 @@ export const isRunning = (ws) => native.lockHolder(ws) !== null
 /** A state as a person reads it: a spore dreaming is running, and says it is dreaming. */
 export const stateWord = (state) => (state.dreaming ? 'dreaming' : state.state)
 
+const LEFT = { question: 'waiting', cancelled: 'cancelled', hard: 'halted', soft: 'wrapped' }
+
 /** How the last turn left the spore — what it is when nothing runs. */
 export function endedIn (last) {
   if (!last) return 'idle'
-  if (last.stopReason === 'question') return 'waiting'
-  if (last.stopReason === 'cancelled') return 'cancelled'
-  if (last.stopReason?.startsWith('hard:')) return 'halted'
-  if (last.stopReason?.startsWith('soft:')) return 'wrapped'
-  return last.concluded ? 'idle' : 'failed'
+  return LEFT[endingOf(last).kind] ?? (last.concluded ? 'idle' : 'failed')
 }
 
 /**
@@ -65,10 +64,17 @@ export function endedIn (last) {
  * aside. With no `replyTo` it speaks for a person with no conversation, so for what the terminal
  * and the library said. `marked` false means the mark could not be written and the signal went
  * anyway: the turn ends, with no note and nothing set aside.
+ *
+ * `requestId` keeps the stop to the turn answering the message said under it, for a caller that
+ * follows one message and may be late: `refused` is `unknown` when no message was said under it,
+ * and `answered` when a finished turn read it, whatever runs now being another's.
  */
-export function stop (ws, { replyTo } = {}) {
-  const held = native.stopHolder(ws, replyTo)
-  return held === null ? { stopped: false, pid: null } : { stopped: true, pid: held.pid, marked: held.marked }
+export function stop (ws, { replyTo, requestId } = {}) {
+  if (requestId !== undefined) inboxRequest(ws, requestId)
+  const held = native.stopHolder(ws, replyTo, requestId === undefined ? undefined : storable(requestId))
+  if (held === null) return { stopped: false, pid: null }
+  if (held.refused) return { stopped: false, pid: null, refused: held.refused }
+  return { stopped: true, pid: held.pid, marked: held.marked }
 }
 
 /** The same signal with no mark, for a stop nobody asked of this spore: what the turn left stays asked. */

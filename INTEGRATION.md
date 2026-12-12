@@ -428,7 +428,7 @@ signature of each, and every error it throws, is in [docs/library.md](docs/libra
 | `switchModel({ ws, model })`, `setDefaultModel(model)` | the model a spore runs on from its next turn, among those its definition offers; the model new spores get |
 | `setSchedule({ ws, name, source })`, `removeSchedule({ ws, name })` | installs or removes `schedules/<name>.cmk`, checked first |
 | `extend({ ws, dimension, amount })`, `wrap({ ws, wait })` | raises a running turn's `rounds`, `cost` or `wall`; brings its wrap-up forward. Each returns the change or `{ refused, … }`; `changeText(answer)` says it in words |
-| `stop(ws)` | SIGTERM to the running turn, which records it as `cancelled`: `{ stopped, pid }` |
+| `stop(ws, { replyTo, requestId })` | SIGTERM to the running turn, which records it as `cancelled`: `{ stopped, pid, marked }`; with `requestId`, only the turn answering that message, else `{ stopped: false, refused }` |
 | `pause({ why })`, `unpause()` | stops every turn and job of the spores `list` finds and refuses new turns to all the user's spores; lifts that |
 | `stopJob({ ws, name })`, `upgrade({ ws, all })` | stops a running job; replaces a spore's root documents with the installed ones |
 
@@ -538,14 +538,22 @@ All under `/v1`, JSON in and out.
 
 | route | body | answer |
 |---|---|---|
-| `POST /v1/spores/<name>/messages` | `{ "text", "requestId"?, "replyTo"?, "from"?: { "name", "id", "where" }, "attach"?: [{ "name", "mime", "data": "<base64>" }] }` | `202 { "inbox", "started", "repeated" }` |
+| `POST /v1/spores/<name>/messages` | `{ "text", "requestId"?, "replyTo"?, "next"?, "from"?: { "name", "id", "where" }, "attach"?: [{ "name", "mime", "data": "<base64>" }] }`; `"next": true` says it for the turn after the one running | `202 { "inbox", "started", "repeated", "seq" }`, `seq` the last event of the spore's log as the message was taken |
+| `GET /v1/spores/<name>/messages/<inbox>?wait=<seconds>` | — | `200 { "read", "turn" }`: the finished turn that ended the message at `inbox`, its record with `ending` (`endingOf`), and whether it read it; `turn` is `null` while none has. With `wait`, at most 900, the request is held until one has or the time is up |
+| `GET /v1/spores/<name>/turns/<turnNo>/files?path=<path>` | — | `200`, the bytes of a file that turn handed back, `path` as its `deliverables` name it; `404` for any other path, and for a file since removed |
+| `GET /v1/spores/<name>/outbox?state=<state>` | — | `200 { "outbox": [...] }`: the answers addressed to the kinds of place the caller serves, oldest first, each with its `turn` (`{ turnNo, stopReason, ending, output, deliverables, deliverablesMore }`); `state=pending` for those still to deliver |
+| `GET /v1/outbox?state=<state>&wait=<seconds>` | — | `200 { "outbox": [...] }`: the same, across every spore the caller reaches, each entry with its `spore`. With `wait`, at most 900, the request is held until there is one: how a service with many spores learns that any of them has an answer for it, on one connection |
+| `POST /v1/spores/<name>/outbox/<outboxNo>/attempted` | — | `200 { "attempted" }`: marked as about to be posted, the first time only — one found `false` may have reached its place already |
+| `POST /v1/spores/<name>/outbox/<outboxNo>/settled` | `{ "refused"?: "<why>" }` | `200 { "settled" }`: delivered, or refused saying why; `false` when it was not pending |
 | `GET /v1/spores/<name>/events?after=<seq>` | — | `200`, `application/x-ndjson`: every event after `seq`, then each new one until the turn running (or about to start) ends |
 | `GET /v1/spores/<name>/events?after=<seq>&follow=false` | — | the events after `seq` that exist now, then the stream ends |
 | `GET /v1/spores/<name>/live?level=<level>` | — | `200 { "live", "lines", "seq" }`: the running turn as a person is shown it ([ARCHITECTURE §What a running turn shows](ARCHITECTURE.md#what-a-running-turn-shows)) — `lines` its default rendering at `brief`, `plain` (the default) or `details`, `seq` its last event, to follow on from with `/events?after=<seq>`; `{ "live": null, "lines": [], "seq": null }` when nothing runs |
+| `GET /v1/spores/<name>/live?follow=true&level=<level>` | — | `200`, `application/x-ndjson`: the running turn followed as data, a line per item of `watchLive` ([docs/library.md](docs/library.md#watchlive)) — where it stands, then each change, the answer by what was added, how each turn ended, and a `{ "seq" }` line every 10 seconds while a turn runs. Open it again after a drop: the first line is always the whole of where it stands |
 | `GET /v1/spores/<name>` | — | `200`, what `show` returns |
 | `GET /v1/spores` | — | `200 { "spores": [{ "name", "state", "turns" }] }`: the spores under `home` the caller reaches |
 | `POST /v1/spores/<name>/annotate` | `{ "text" }`: a line of yours, 1 to 200 characters, or `null` to take it away | `200 { "seq" }`, or `{ "refused": "idle" }` while nothing runs |
-| `POST /v1/spores/<name>/stop` | — | `200 { "stopped", "pid" }` |
+| `POST /v1/spores/<name>/continue` | `{ "requestId"?, "replyTo"?, "from"? }` | `202 { "started", "inbox" }`: a turn goes on with what the last one left, `inbox` null when it was started for a message already there; or `200 { "started": false, "refused" }`, `refused` being `running`, `nothing`, `question` or `finished` |
+| `POST /v1/spores/<name>/stop` | `{ "replyTo"?, "requestId"? }`: whose queue the stop covers; the message whose turn it stops, and no other | `200 { "stopped", "pid", "marked" }`, or `{ "stopped": false, "pid": null, "refused"? }` |
 | `POST /v1/spores/<name>/wrap` | `{ "wait"? }`, as `"10m"`; none is now | `200`, the change or `{ "refused", … }` |
 | `POST /v1/spores/<name>/extend` | `{ "dimension", "amount" }`, as `"wall"`, `"30m"` | `200`, the change or `{ "refused", … }` |
 | `POST /v1/spores/<name>/flush` | `{ "by" }`: who asked, as the record and the agent read it | `200 { "entryNo", "by", "open" }`, what `flush` returns: `open` is what was still open, which the agent is told; `409` while a turn runs (`SPORE_RUNNING`) or after one that crashed (`SPORE_CRASHED`) |
@@ -557,7 +565,7 @@ All under `/v1`, JSON in and out.
 | `POST /v1/spores/<name>/approvals/<id>/refused` | `{ "reason" }`: why you cannot show it | `200 { "refused": true }` |
 | `POST /v1/spores/<name>/approvals/<id>/answer` | `{ "choice", "person": { "id", "name" }, "inputs"? }` | `200 { "taken": true }`, or `{ "taken": false, "reason" }` with what to tell the person |
 | `POST /v1/spores/<name>/approvals/<id>/settled` | `{ "outcome"?, "reason"?, "tell"?, "replaced"? }` | `200 { "settled", "told": true }` |
-| `POST /v1/spores/<name>/deliveries` | `{ "delivery", "text"?, "payload"?, "attach"?, "hop"? }` ([below](#delivering-from-a-program)) | `202 { "delivery", "outcome", "started" }` |
+| `POST /v1/spores/<name>/deliveries` | `{ "delivery", "text"?, "payload"?, "attach"?, "hop"? }` ([below](#delivering-from-a-program)) | `202 { "delivery", "outcome", "started", "inbox" }`, `inbox` where the delivery is in the spore's inbox, or `null` while it is held |
 | `POST /v1/spores/<name>/interactions/<id>/outcome` | the outcome of an interaction the spore asked for, sent by its handler ([docs/interactions.md](docs/interactions.md#service--spore-the-outcome)) | `200 { "inbox", "repeated" }` |
 
 `text` is required and must not be blank. `after` is a whole number; `0` replays what retention
@@ -570,25 +578,28 @@ curl --unix-socket /run/spore/api.sock -H "Authorization: Bearer $T" \
   -H "traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" \
   -d '{"text": "summarize today", "requestId": "job-41"}' \
   http://spore/v1/spores/support-eu/messages
-# {"inbox":12,"started":true,"repeated":false}
+# {"inbox":12,"started":true,"repeated":false,"seq":431}
 
 curl --unix-socket /run/spore/api.sock -H "Authorization: Bearer $T" \
   "http://spore/v1/spores/support-eu/events?after=$LAST_SEQ"
 ```
 
-1. Keep the last `seq` you have seen for the spore. With none, read once with `after=0` and
-   `follow=false` to find where the log ends.
-2. Send the message under a `requestId`. Keep `inbox` from the answer.
-3. Open `events` after your last `seq`, and update it with each line. The turn that answered you
-   is the one whose `turn_end` has `inboxFrom < inbox <= inboxTo`. Its answer is the `output` of
-   the `complete` event with the same `turnId`, and also `last.output` in `GET /v1/spores/<name>`
-   while that turn is the spore's last.
-4. If the stream ends without that `turn_end`, open it again from your last `seq`: the spore reads
-   your message in its next turn.
+1. Send the message under a `requestId`. Keep `inbox` from the answer.
+2. Ask `GET …/messages/<inbox>?wait=<seconds>`: it answers once a turn has ended the message, with
+   that turn — its `output` is the answer, its `ending` how it ended — and `read`, false when the
+   turn failed before reading it. `turn: null` means the wait ran out: ask again.
 
-If the connection drops, open `events` again from the last `seq`. Sending again under the same
-`requestId` answers the first message's `inbox` with `repeated: true`, and starts nothing if a
-turn has already read it.
+To show the turn while it runs, open `GET …/live?follow=true` beside it. To read every event, open
+`events` after the `seq` the send answered, and update it with each line.
+
+A whole web chat on these routes — a server that relays the running turn to a page, delivers the
+answers from the outbox and offers continue and stop — is in
+[`packages/spore/examples/web-chat/`](packages/spore/examples/web-chat/), about two hundred lines
+to read, and run by the API's tests.
+
+If a connection drops, ask again: both routes answer from where the spore stands. Sending again
+under the same `requestId` answers the first message's `inbox` with `repeated: true`, and starts
+nothing if a turn has already read it.
 
 ### Delivering from a program
 
@@ -677,17 +688,20 @@ Every event carries `v` (the schema version, `1`, exported as `EVENT_SCHEMA`), `
 
 ### The event schema
 
-All but `annotation` and `turn_end` are written by the agent's loop. `annotation` is written by an
+A turn's events open with `turn_start` and close with `turn_end`; a turn that failed before its
+agent started has only the second. All but `annotation` and `turn_end` are written by the agent's loop. `annotation` is written by an
 embedder, from outside the turn. `turn_end` is written by the supervisor.
 
 | event | payload |
 |---|---|
+| `turn_start` | `startedAt`: the turn's first event |
 | `round` | `index` |
 | `stream` | `kind`, `delta`. `kind` is the model library's delta type: `message` is the answer's text; other kinds carry other streamed parts. Lines are batched (up to 100 ms or 4096 characters per line), and their size is not a contract |
 | `tool_start` | `name`, `args`, `callId`, and how the call is shown: `title`, `category`, `detail` ([ARCHITECTURE §Describing a call](ARCHITECTURE.md#describing-a-call)) |
 | `tool_end` | `name`, `callId`, `durationMs`, `error`, `outcome`, `result` (its first 200 characters) — `outcome` is `ok`; `exit` with `exit`, a command that ran to its end and exited non-zero; `killed` with `killed` (`deadline` or `idle`); `signal` with `signal`; `spawn`; or `refused` |
 | `tool_block` | `name`, `reason` |
 | `heartbeat` | `phase` (`answer` or `tool`), `elapsedMs`, `tool` |
+| `cells` | `cells`, each `{ precursor, started, ended }`: how many cells of each precursor have started and how many have ended, as the turn's runner counts them; written while a call runs, when the counts change |
 | `mohdel_idle` | `sinceMs`: the provider has said nothing for that long in a model call, reported every 30 s while it stays silent |
 | `usage` | one model call of the loop's own: `model`, `input`, `output`, `thinking`, `cacheWrite`, `cacheRead`, `cost` (as the provider priced it, unsettled), `elapsedMs`, `maxInterFrameMs` (the provider's longest silence in the call), `idleEventCount` and `idleMaxMs` (its `mohdel_idle` reports) |
 | `wrap` | `dimension`, the spend at that point, and for a stall `tool` and `because` |
@@ -706,7 +720,7 @@ embedder, from outside the turn. `turn_end` is written by the supervisor.
 | `answer_check` | `round`, `check` (its name, `answer` for the spore's own), `by` (`program` or `cell`), `verdict` (`ok`, `tell` or `failed`), `tell` or `why`, `told`, `afterTelling`: the answer check read an answer that was about to end the turn. A cell whose precursor names a `check` has these in its own workspace. `told` true means the answer went back to the model and the turn went on, so text streamed for it is not the turn's answer: discard it, as `applyEvent` does. With `released: true` and `because`, the answer that had been sent back went out after all, since the turn could not finish correcting it |
 | `inconsistent_reply` | `round`, `model`, `warning` (`inconsistentReply`), `detail` (the provider's finish as it came, such as `end_turn`): the provider ended a reply in a way that contradicts what it sent, such as a normal end on a reply carrying a tool call. Nothing of that reply is kept or run and the round is asked again, once, as the next round; its spend counts. Text streamed for it is not the turn's answer: discard it, as `applyEvent` does. A second such reply in a row ends the turn with `MODEL_REPLY_INCOMPLETE` |
 | `annotation` | `text`: the embedder's line shown under the running turn's header, or `null` once taken away. Its `runId` is absent when it was written before the turn's first event |
-| `turn_end` | `turnNo`, `stopReason`, `concluded`, `error`, `rounds`, `ownUsd`, `treeUsd`, `workUnits`, `settled`, `inboxFrom`, `inboxTo` |
+| `turn_end` | `turnNo`, `stopReason`, `concluded`, `error`, `detail`, `rounds`, `ownUsd`, `treeUsd`, `workUnits`, `settled`, `inboxFrom`, `inboxTo` |
 
 `tool_start` and `tool_end` carry the agent's arguments and the start of its results: paths,
 queries, command lines. Filter them before sending them off the machine. A call's `title` and
@@ -844,6 +858,25 @@ inbox positions of its own messages, and nothing else.
 the turn; `stop(ws)` does. spore never retries a refused `send` or a failed turn; retrying is up to
 you.
 
+### A follower that leaves
+
+Closing an `events` stream, or ending a `watch`, detaches and nothing more: the turn goes on, and
+any number of other followers still read it. spore keeps no list of who follows, so it never stops
+a turn because a reader left.
+
+A service that does want to stop a turn nobody reads any more calls `stop` with the `requestId` of
+the message it followed. That stops the turn answering that message and no other: a stop that
+arrives after its turn ended is refused `answered` and leaves alone whatever runs by then. It does
+not tell two followers of the same message apart. If your service can hand a message's follow from
+one worker to another, the worker that lost it must not stop the turn: check your own lease before
+calling `stop`.
+
+A running turn writes a `heartbeat` event every 10 seconds while it waits on the model or on a
+tool, so a followed `events` stream is never silent for longer while a turn runs. The `events`
+route sends its headers at once. If you relay the stream and filter events, relay the heartbeat or
+write a line of your own in its place: a proxy or an HTTP client that sees nothing for its idle
+time — often 300 seconds — closes the connection.
+
 ### Who admits turns
 
 Two modes, set once for every spore of the user by `admission` in `config.json`
@@ -904,7 +937,28 @@ program driving spores meets most; every function's own list is in [docs/library
 
 `retryable` is true on `ADMISSION_FULL` and `PAUSED`.
 
-A turn that fails is not a thrown error. It is a record with `stopReason: 'error'` and `error`
-naming why (`START_FAILED`, `DISK_FULL`, `CONTAIN_FAILED`, …), and its message waits unread for the
-next turn. A turn stopped by a hard limit ends `hard:<dimension>`
+A turn that fails is not a thrown error. It is a record with `stopReason: 'error'`, `error`
+naming why and `detail` saying it in a sentence, both also on its `turn_end` event, and its
+message waits unread for the next turn. A turn stopped by a hard limit ends `hard:<dimension>`
 ([PRINCIPLES 12](PRINCIPLES.md#12-a-soft-limit-asks-to-wrap-up-a-hard-limit-stops)).
+
+| `error` | the turn |
+|---|---|
+| `START_FAILED` | could not be started: its definition, its plugins, its grants or its agent process |
+| `ROOT_REFUSED` | was asked to run as root |
+| `DISK_FULL` | had no room to write its state |
+| `CONTAIN_FAILED` | could not be confined |
+| `KILLED` | had its agent killed by a signal |
+| `AGENT_EXITED` | had its agent exit without recording the turn |
+| `SUPERVISOR_DIED` | lost its runner, and was written down by the next one |
+| `MODEL_REPLY_INCOMPLETE`, `MODEL_REPLY_INCONSISTENT` | was given a reply by the provider that could not be used, twice |
+| `NOTHING_SAID` | ended with no answer and no call |
+| a provider's or a refusal's own type | failed inside the loop: the error's `type` as it was thrown |
+
+The list grows: a reader takes an `error` it does not know as a failure, and shows its `detail`.
+
+`endingOf(record)` reads a record's ending for a surface, so none parses `stopReason`:
+`{ kind, dimension, said, partial, error, detail }`. `kind` is `answer`, `question`, `quiet`,
+`soft`, `hard`, `cancelled` or `error`; `dimension` is the limit of a `soft` or `hard` ending;
+`said` is whether the turn has an answer; `partial` is an answer that is not the finished one —
+given at a soft limit, or left by a turn that was stopped.
