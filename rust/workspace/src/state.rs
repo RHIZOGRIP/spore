@@ -5521,7 +5521,10 @@ mod tests {
         finalize_turn(&ws, &turn, None).unwrap();
         said_with(&ws, json!({ "requestId": "job:2" }));
         turn_that_spoke(&ws);
-        assert_eq!(mark_stop(&ws, None, Some("job:1")).unwrap(), Err("answered"));
+        assert_eq!(
+            mark_stop(&ws, None, Some("job:1")).unwrap(),
+            Err("answered")
+        );
         assert_eq!(stops_left(&ws), 0);
     }
 
@@ -5533,7 +5536,9 @@ mod tests {
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
         said_with(&ws, json!({ "replyTo": "telegram:main/7" }));
         said_with(&ws, json!({}));
-        mark_stop(&ws, Some("telegram:main/42"), None).unwrap().unwrap();
+        mark_stop(&ws, Some("telegram:main/42"), None)
+            .unwrap()
+            .unwrap();
         said_with(&ws, json!({ "replyTo": "telegram:main/42" }));
         says_it_ended(&ws, &turn, "cancelled", 1);
         finalize_turn(&ws, &turn, None).unwrap();
