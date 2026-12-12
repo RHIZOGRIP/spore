@@ -539,7 +539,8 @@ All under `/v1`, JSON in and out.
 | route | body | answer |
 |---|---|---|
 | `POST /v1/spores/<name>/messages` | `{ "text", "requestId"?, "replyTo"?, "next"?, "from"?: { "name", "id", "where" }, "attach"?: [{ "name", "mime", "data": "<base64>" }] }`; `"next": true` says it for the turn after the one running | `202 { "inbox", "started", "repeated", "seq" }`, `seq` the last event of the spore's log as the message was taken |
-| `GET /v1/spores/<name>/messages/<inbox>?wait=<seconds>` | — | `200 { "read", "turn" }`: the finished turn that ended the message at `inbox`, its record with `ending` (`endingOf`), and whether it read it; `turn` is `null` while none has. With `wait`, at most 900, the request is held until one has or the time is up |
+| `GET /v1/spores/<name>/messages/<inbox>?wait=<seconds>` | — | `200 { "read", "setAside", "turn" }`: the finished turn that ended the message at `inbox`, its record with `ending` (`endingOf`), and whether it read it; `turn` is `null` while none has. With `wait`, at most 900, the request is held until one has, the message is set aside (`setAside` true, `turn` null: no turn will answer it) or the time is up |
+| `POST /v1/spores/<name>/messages/<inbox>/aside` | — | `200 { "setAside": true }`: the message is set aside, so no turn reads it, starts for it or answers it, whether or not a turn runs; or `200 { "setAside": false, "refused" }`, `refused` being `read` (the running turn has read it, or is starting and will) or `answered` (a finished turn read it); `404` for a number the inbox does not have. A message is read or set aside, never both |
 | `GET /v1/spores/<name>/turns/<turnNo>/files?path=<path>` | — | `200`, the bytes of a file that turn handed back, `path` as its `deliverables` name it; `404` for any other path, and for a file since removed |
 | `GET /v1/spores/<name>/outbox?state=<state>` | — | `200 { "outbox": [...] }`: the answers addressed to the kinds of place the caller serves, oldest first, each with its `turn` (`{ turnNo, stopReason, ending, output, deliverables, deliverablesMore }`); `state=pending` for those still to deliver |
 | `GET /v1/outbox?state=<state>&wait=<seconds>` | — | `200 { "outbox": [...] }`: the same, across every spore the caller reaches, each entry with its `spore`. With `wait`, at most 900, the request is held until there is one: how a service with many spores learns that any of them has an answer for it, on one connection |
@@ -708,6 +709,7 @@ embedder, from outside the turn. `turn_end` is written by the supervisor.
 | `unwrap` | `dimension`, `soft`, `hard`: the limit the turn was wrapping at was raised, and it carries on |
 | `interject` | `round`: a message reached the running turn |
 | `inbox_read` | `inboxTo`: how far the turn has read the inbox, at its start and whenever it reads more between rounds |
+| `set_aside` | `inboxNo`: a message set aside by itself, which no turn will read; written by whoever set it aside, inside a turn's events when one runs and with no `runId` otherwise |
 | `complete` | `output`, `usage`, `rounds`, `stopReason`, `cancelled`, `terminal`, and `because` for a `quiet` turn |
 | `deliverables` | `files`, each `{ path, bytes, mtime, mime }`, and `more` |
 | `recall` | `hits`, `scores`, or `failed` |

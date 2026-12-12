@@ -184,6 +184,20 @@ aside, or `null` while a runner holds the workspace, since what its turn read is
 ends — call it again then. `stop` does this itself at the turn's end; a relay calls it when no turn
 was there to, for what waited.
 
+### `setAsideMessage`
+
+```
+setAsideMessage(ws, inboxNo) → { setAside: true, seq? } | { setAside: false, refused }
+```
+
+Sets aside the one message at `inboxNo`, whether or not a turn runs: what a person takes back
+before the spore has read it. `seq` is its `set_aside` event, absent when the message was set
+aside already. `refused` is `answered` once a finished turn read it, `read` once the running turn
+has or is about to, and `unknown` for a number the inbox does not have. A message is read by a turn
+or set aside, never both. While a turn is starting, and until it has said how far it read,
+everything unread is refused as `read`: the turn was started for it. A message for the next turn
+(`next`) can be set aside for as long as the running turn lasts.
+
 ### `turnOfMessage`
 
 ```

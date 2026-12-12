@@ -24,7 +24,7 @@ import { stop } from '../src/core/state.js'
 import { endingOf } from '../src/core/ending.js'
 import { native } from '../src/native.js'
 import { extendTurn, wrapTurn } from '../src/core/limits.js'
-import { approvalOf, approvalsIn, attemptOutbox, DATA_DIR, databaseOf, expireApproval, inboxRequest, lastEventSeq, outbox, postApproval, readEvents, readInbox, refuseApproval, settleApproval, settleOutbox, turnOfMessage, turnSummary } from '../src/core/spore-dir.js'
+import { approvalOf, approvalsIn, attemptOutbox, DATA_DIR, databaseOf, expireApproval, inboxRequest, lastEventSeq, outbox, postApproval, readEvents, readInbox, refuseApproval, setAsideMessage, settleApproval, settleOutbox, turnOfMessage, turnSummary } from '../src/core/spore-dir.js'
 import { answerApproval, askApproval, endedText } from '../src/library/approvals.js'
 import { paused } from '../src/core/admission.js'
 import { SporeError } from '../src/observability/errors.js'
@@ -36,8 +36,8 @@ import { callerOf, reaches } from './config.js'
 
 const MAX_BODY = 32 * 1024 * 1024
 const ROUTE = /^\/v1\/spores(?:\/([^/]+)(?:\/(messages|continue|deliveries|events|live|annotate|stop|wrap|extend|flush|approvals|outbox)(?:\/([0-9a-f]{12})(?:\/(posted|refused|answer|settled))?)?)?)?\/?$/
-const NUMBERED = /^\/v1\/spores\/([^/]+)\/(messages|outbox|turns)\/([1-9]\d{0,15})(?:\/(attempted|settled|files))?\/?$/
-const NUMBERED_ROUTES = { 'messages ': 'message', 'outbox attempted': 'outbox attempted', 'outbox settled': 'outbox settled', 'turns files': 'turn files' }
+const NUMBERED = /^\/v1\/spores\/([^/]+)\/(messages|outbox|turns)\/([1-9]\d{0,15})(?:\/(attempted|settled|files|aside))?\/?$/
+const NUMBERED_ROUTES = { 'messages ': 'message', 'messages aside': 'message aside', 'outbox attempted': 'outbox attempted', 'outbox settled': 'outbox settled', 'turns files': 'turn files' }
 const OUTCOME = /^\/v1\/spores\/([^/]+)\/interactions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/outcome\/?$/
 const DELIVERY = /^[A-Za-z0-9._:-]{1,128}$/
 const LEVELS = ['brief', 'plain', 'details']
@@ -271,12 +271,20 @@ export function createApiServer ({ api, env, log = () => {} }) {
       const until = Date.now() + waitOf(url) * 1000
       const leaving = new AbortController()
       response.on('close', () => leaving.abort())
+      const aside = () => readInbox(ws, { after: id - 1, upto: id })[0].setAside
+      if (entry.setAside) return { status: 200, body: { read: false, setAside: true, turn: null } }
       let found = turnOfMessage(ws, entry)
       while (!found && !leaving.signal.aborted && Date.now() < until) {
         await sleep(WAIT_TICK_MS)
+        if (aside()) return { status: 200, body: { read: false, setAside: true, turn: null } }
         found = turnOfMessage(ws, entry)
       }
-      return { status: 200, body: found ? { read: found.read, turn: { ...found.turn, ending: endingOf(found.turn) } } : { read: false, turn: null } }
+      return { status: 200, body: found ? { read: found.read, setAside: false, turn: { ...found.turn, ending: endingOf(found.turn) } } : { read: false, setAside: false, turn: null } }
+    },
+    'POST message aside': ({ ws, id }) => {
+      const { setAside, refused } = setAsideMessage(ws, id)
+      if (refused === 'unknown') throw failure('API_NOT_FOUND', `no message ${id} was said to this spore`)
+      return { status: 200, body: setAside ? { setAside } : { setAside, refused } }
     },
     'GET outbox': ({ caller, ws, url }) => {
       const state = url.searchParams.get('state') ?? undefined

@@ -948,9 +948,10 @@ function overheardOf (entries, left = 0) {
  * person said to the spore. What was overheard is handed on together, the latest `OVERHEARD_KEPT`.
  * `midTurn` is a turn reading between its rounds: it stops before the first message said for the
  * next turn, and what was said after that one waits with it, since a spore reads its inbox in order.
+ * `upto` stops the reading at an `inboxNo`.
  */
-export function readInboxFrom (ws, from = 0, { midTurn = false } = {}) {
-  const unread = readInbox(ws, { after: from })
+export function readInboxFrom (ws, from = 0, { midTurn = false, upto = null } = {}) {
+  const unread = readInbox(ws, { after: from, upto })
   const held = midTurn ? unread.findIndex(entry => entry.next && !entry.setAside) : -1
   const fresh = held === -1 ? unread : unread.slice(0, held)
   const said = fresh.filter(entry => !entry.setAside)
@@ -989,6 +990,16 @@ export function readInboxFrom (ws, from = 0, { midTurn = false } = {}) {
  */
 export function setAside (ws, { replyTo, upto }) {
   return native.setAside(ws, replyTo, upto)
+}
+
+/**
+ * The one message at `inboxNo` set aside, whether or not a turn runs: `{ setAside: true, seq }`,
+ * `seq` being its `set_aside` event — absent when it was set aside already — or
+ * `{ setAside: false, refused }`: `answered` once a finished turn read it, `read` once the
+ * running turn has or is about to, `unknown` for a number the inbox does not have.
+ */
+export function setAsideMessage (ws, inboxNo) {
+  return JSON.parse(native.setAsideOne(ws, inboxNo))
 }
 
 /** How far the turn running now has read the inbox, as its latest `inbox_read` says — null when none runs or it has read nothing yet. */

@@ -2625,6 +2625,87 @@ pub fn set_aside(ws: &Path, reply_to: &str, upto: i64) -> Result<Option<Vec<i64>
     })
 }
 
+/// One inbox entry no turn has read, set aside, whether or not a turn runs: `{ setAside: true }`,
+/// with the `seq` of its `set_aside` event the first time, or `{ setAside: false, refused }` —
+/// `answered` once a finished turn read it, `read` once the running turn has or is about to, and
+/// `unknown` for a number the inbox does not have. A running turn says how far it reads with an
+/// `inbox_read` event before it takes what is there, and this looks at that event in the write
+/// that marks the entry, so an entry is read by the turn or set aside, never both. Until a turn
+/// has said how far it read, and while a runner holds the workspace between two turns, everything
+/// unread is taken as about to be read: the turn was started for it.
+pub fn set_aside_one(ws: &Path, inbox_no: i64) -> Result<Value, String> {
+    writing(ws, |conn| {
+        let failed = failed_to("set aside the inbox entry");
+        let tx = immediate(conn)?;
+        let entry: Option<(bool, bool)> = tx
+            .query_row(
+                "SELECT i.inboxNo <= w.inboxConsumed,
+                        EXISTS (SELECT 1 FROM t_set_aside s WHERE s.inboxNo = i.inboxNo)
+                   FROM t_inbox i, t_workspace w WHERE i.inboxNo = ?1",
+                [inbox_no],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(&failed)?;
+        let Some((consumed, aside)) = entry else {
+            return Ok(json!({ "setAside": false, "refused": "unknown" }));
+        };
+        if aside {
+            return Ok(json!({ "setAside": true }));
+        }
+        if consumed {
+            return Ok(json!({ "setAside": false, "refused": "answered" }));
+        }
+        let turn: Option<(String, Option<i64>)> = tx
+            .query_row(
+                "SELECT t.turnId,
+                        (SELECT json_extract(e.payload, '$.inboxTo') FROM t_events e
+                          WHERE e.turnId = t.turnId AND e.event = 'inbox_read'
+                          ORDER BY e.seq DESC LIMIT 1)
+                   FROM t_turns t WHERE t.state IN ('running', 'pending')
+                  ORDER BY t.startedAt DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(&failed)?;
+        let taken = match &turn {
+            Some((_, Some(read_to))) => inbox_no <= *read_to,
+            Some((_, None)) => true,
+            None => crate::lock_holder(ws)
+                .map_err(|e| format!("cannot tell whether a turn is running — {e}"))?
+                .is_some(),
+        };
+        if taken {
+            return Ok(json!({ "setAside": false, "refused": "read" }));
+        }
+        let at = crate::iso_now();
+        tx.execute(
+            "INSERT INTO t_set_aside (inboxNo, at) VALUES (?1, ?2)",
+            (inbox_no, &at),
+        )
+        .map_err(&failed)?;
+        let turn = turn.map(|(turn_id, _)| turn_id);
+        let mut event = json!({ "v": EVENT_SCHEMA, "at": at, "event": "set_aside", "inboxNo": inbox_no });
+        if let Some(turn_id) = &turn {
+            let run: Option<String> = tx
+                .query_row(
+                    "SELECT runId FROM t_events WHERE turnId = ?1 AND runId IS NOT NULL ORDER BY seq LIMIT 1",
+                    [turn_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(&failed)?;
+            if let Some(run) = run {
+                event["runId"] = json!(run);
+            }
+        }
+        let seq = append_event(&tx, turn.as_deref(), &Record::from_value(&event))?;
+        tx.commit().map_err(&failed)?;
+        Ok(json!({ "setAside": true, "seq": seq }))
+    })
+}
+
 /// A pending outbox entry settled: delivered, or refused for `refused`. Once — false when it is
 /// not pending, settled already or never written.
 pub fn settle_outbox(ws: &Path, outbox_no: i64, refused: Option<&str>) -> Result<bool, String> {
@@ -5202,6 +5283,35 @@ mod tests {
             set_aside(&ws, "telegram:main/42", 1).unwrap(),
             Some(vec![1])
         );
+    }
+
+    #[test]
+    fn sets_one_entry_aside_unless_a_turn_has_read_it_or_is_about_to() {
+        let ws = scratch("set-aside-one");
+        let refused = |why: &str| json!({ "setAside": false, "refused": why });
+        said_with(&ws, json!({}));
+        assert_eq!(set_aside_one(&ws, 9).unwrap(), refused("unknown"));
+        let turn = turn_that_spoke(&ws);
+        assert_eq!(set_aside_one(&ws, 1).unwrap(), refused("read"));
+        ask(
+            &ws,
+            Some(&turn),
+            json!({ "id": 3, "op": "events.append", "events": [{ "v": 1, "at": "a", "runId": "r", "event": "inbox_read", "inboxTo": 1 }] }),
+        );
+        said_with(&ws, json!({}));
+        said_with(&ws, json!({}));
+        assert_eq!(set_aside_one(&ws, 1).unwrap(), refused("read"));
+        assert_eq!(set_aside_one(&ws, 2).unwrap()["setAside"], json!(true));
+        assert_eq!(set_aside_one(&ws, 2).unwrap(), json!({ "setAside": true }));
+        let last = row(
+            &ws,
+            "SELECT event, json_extract(payload, '$.inboxNo') AS inboxNo, runId FROM events ORDER BY seq DESC LIMIT 1",
+        );
+        assert_eq!(last, json!({ "event": "set_aside", "inboxNo": 2, "runId": "r" }));
+        says_it_ended(&ws, &turn, "answer", 1);
+        finalize_turn(&ws, &turn, None).unwrap();
+        assert_eq!(set_aside_one(&ws, 1).unwrap(), refused("answered"));
+        assert_eq!(set_aside_one(&ws, 3).unwrap()["setAside"], json!(true));
     }
 
     #[test]

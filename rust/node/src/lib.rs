@@ -626,6 +626,14 @@ pub fn attempt_outbox(ws: String, outbox_no: i64) -> napi::Result<bool> {
     workspace::attempt_outbox(Path::new(&ws), outbox_no).map_err(failed)
 }
 
+/// `{ setAside, seq? , refused? }` for the one inbox entry asked to be set aside, as JSON.
+#[napi]
+pub fn set_aside_one(ws: String, inbox_no: i64) -> napi::Result<String> {
+    workspace::set_aside_one(Path::new(&ws), inbox_no)
+        .map(|answer| answer.to_string())
+        .map_err(failed)
+}
+
 /// The inbox numbers set aside, or null while a runner holds the workspace.
 #[napi]
 pub fn set_aside(ws: String, reply_to: String, upto: i64) -> napi::Result<Option<Vec<i64>>> {

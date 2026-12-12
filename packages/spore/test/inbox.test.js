@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
-import { appendTurn, enqueue, outbox, readInbox, readInboxFrom, saidOf, setAside, settleOutbox } from '../src/core/spore-dir.js'
+import { appendTurn, enqueue, outbox, readInbox, readInboxFrom, saidOf, setAside, setAsideMessage, settleOutbox } from '../src/core/spore-dir.js'
 import { send } from '../src/core/send.js'
 
 const WS = resolve(tmpdir(), 'spore-inbox-test')
@@ -31,6 +31,17 @@ describe('the inbox', () => {
     expect(readInboxFrom(WS, 1, { midTurn: true })).toMatchObject({ messages: [], at: 1 })
     expect(readInboxFrom(WS, 1)).toMatchObject({ messages: [expect.stringContaining('after this one'), expect.stringContaining('and this')], at: 3 })
     expect(() => enqueue(WS, 'heard', { next: true, overheard: true, from: { name: 'Ada', id: 'chat:7', where: 'a group' } })).toThrow(expect.objectContaining({ type: 'NEXT_INVALID' }))
+  })
+
+  it('sets one message aside by itself, which a later reading skips, and stops a reading at a number', () => {
+    enqueue(WS, 'one')
+    enqueue(WS, 'two')
+    enqueue(WS, 'three')
+    expect(setAsideMessage(WS, 2)).toEqual({ setAside: true, seq: 1 })
+    expect(setAsideMessage(WS, 2)).toEqual({ setAside: true })
+    expect(setAsideMessage(WS, 7)).toEqual({ setAside: false, refused: 'unknown' })
+    expect(readInboxFrom(WS, 0, { upto: 2 })).toMatchObject({ messages: [expect.stringContaining('one')], at: 2 })
+    expect(readInboxFrom(WS, 0)).toMatchObject({ messages: [expect.stringContaining('one'), expect.stringContaining('three')], at: 3 })
   })
 
   it('is empty and readable before anyone has said anything', () => {

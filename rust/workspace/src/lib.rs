@@ -30,7 +30,7 @@ pub use state::{
     finalize_turn, hand_interaction, hold_delivery, inbox_consumed, interaction_origin, leave_wal,
     left_unfinished, migrate_state, origin_of, outbox, post_approval, prune_trail, record_cell,
     recover, refuse_approval, release_held, replace_transcript, replace_turns, request,
-    reschedule_held, serve, set_aside, settle_approval, settle_outbox, start_limits,
+    reschedule_held, serve, set_aside, set_aside_one, settle_approval, settle_outbox, start_limits,
     starting_since, turn_hop, turn_limits, turn_state, unanswered_traceparents, unread,
     unread_past, write_outcome, EVENT_SCHEMA, MAX_FRAME, STATE_FILE,
 };

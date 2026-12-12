@@ -14,7 +14,7 @@ import { outsideRoot, withAuth } from './fixtures/outside-ws.js'
 import { pauseSpores, unpauseSpores } from '../src/core/admission.js'
 import { CONFIG_DIR, CONFIG_FILE } from '../src/library/config.js'
 import { definitionWith } from '../src/testing.js'
-import { acquireLock, approvalOf, heldIn, postApproval, readInbox, readTranscript, releaseLock, saidOf, writeTranscriptEntries, writeTurnRecords } from '../src/core/spore-dir.js'
+import { acquireLock, approvalOf, enqueue, heldIn, postApproval, readEvents, readInbox, readTranscript, releaseLock, saidOf, writeTranscriptEntries, writeTurnRecords } from '../src/core/spore-dir.js'
 import { askApproval } from '../src/library/approvals.js'
 import { apiCaller, callerOf, loadApi, reaches } from '../api/config.js'
 import { createApiServer } from '../api/server.js'
@@ -140,6 +140,7 @@ describe('a message through the API', () => {
     const answered = (await call('GET', `/v1/spores/alpha/messages/${inbox}?wait=30`)).json()
     expect(answered).toMatchObject({ read: true, turn: { turnNo: 1, output: 'hello back', ending: { kind: 'answer', said: true, partial: false } } })
     expect((await call('GET', '/v1/spores/alpha/messages/9')).status).toBe(404)
+    expect((await call('POST', `/v1/spores/alpha/messages/${inbox}/aside`)).json()).toEqual({ setAside: false, refused: 'answered' })
     expect((await call('GET', `/v1/spores/alpha/messages/${inbox}?wait=forever`)).json().error.type).toBe('API_BAD_REQUEST')
 
     const pending = (await call('GET', '/v1/spores/alpha/outbox?state=pending')).json().outbox
@@ -154,6 +155,26 @@ describe('a message through the API', () => {
     const missing = await call('GET', '/v1/spores/alpha/turns/1/files?path=data/out/report.md')
     expect([missing.status, missing.json().error.type]).toEqual([404, 'API_NOT_FOUND'])
     expect((await call('GET', '/v1/spores/alpha/turns/9/files?path=data/out/report.md')).status).toBe(404)
+  })
+
+  it('sets one unread message aside, refuses one a starting turn is about to read, and answers for it without waiting', async () => {
+    const ws = join(root, 'home', 'alpha')
+    enqueue(ws, 'one')
+    enqueue(ws, 'two')
+    expect((await call('POST', '/v1/spores/alpha/messages/9/aside')).status).toBe(404)
+    expect((await call('POST', '/v1/spores/alpha/messages/1/aside')).json()).toEqual({ setAside: true })
+    expect((await call('POST', '/v1/spores/alpha/messages/1/aside')).json()).toEqual({ setAside: true })
+    expect((await call('GET', '/v1/spores/alpha/messages/1?wait=30')).json()).toEqual({ read: false, setAside: true, turn: null })
+    expect(readEvents(ws).map(event => [event.event, event.inboxNo])).toEqual([['set_aside', 1]])
+    expect((await call('POST', '/v1/spores/alpha/messages/1/aside', { token: NARROW })).json().error.type).toBe('NOT_A_WORKSPACE')
+
+    acquireLock(ws)
+    try {
+      expect((await call('POST', '/v1/spores/alpha/messages/2/aside')).json()).toEqual({ setAside: false, refused: 'read' })
+    } finally {
+      releaseLock(ws)
+    }
+    expect(readInbox(ws).map(entry => entry.setAside)).toEqual([true, false])
   })
 
   it('holds a request for the next answer owed to the places a caller serves, across the spores it reaches', async () => {

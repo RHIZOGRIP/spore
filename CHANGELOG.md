@@ -6,6 +6,22 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.81.2] — Added: one message can be taken back before the spore reads it
+
+### Added
+
+- **One message can be taken back before the spore reads it, even while a turn runs.**
+  `setAsideMessage(ws, inboxNo)` and `POST …/messages/<inbox>/aside` set one unread message aside,
+  or say why not: `read` or `answered`. The log carries a `set_aside` event, and the API's
+  message route answers `setAside` for it instead of waiting. A message is read by a turn or set
+  aside, never both.
+
+### Changed
+
+- A turn reading between its rounds writes `inbox_read` before it takes the messages, not after.
+- `GET …/messages/<inbox>` answers `setAside` beside `read`, and no longer names a turn for a
+  message that was set aside.
+
 ## [1.81.1] — Added: carrying a spore on over HTTP says where to follow from
 
 ### Added

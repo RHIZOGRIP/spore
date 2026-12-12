@@ -1082,6 +1082,18 @@ all skip it, and a turn's `(inboxFrom, inboxTo]` means what it read less what wa
 running turn has read is known when it ends. A relay's `stop` calls it when no turn is there to do
 it, up to the last message of that conversation it passed.
 
+**One message can be set aside while a turn runs** (`setAsideMessage`): what a person takes back
+before the spore has read it. That needs a running turn's reading to be known as it happens, so a
+turn reading between its rounds writes `inbox_read`, how far it reads, before it takes what is
+there, and the mark is made in a write that looks at that event. Either the mark came first and
+the turn skips the entry, or the event did and the mark is refused as `read`; the two writes
+cannot interleave, since the database has one writer at a time. A turn's first reading is not
+ordered that way. It does not need to be: until a turn has written its first `inbox_read`, and
+while a runner holds the workspace between two turns, every unread entry is refused as `read`,
+because the turn was started for what is unread and will read it. The one gap left is before a
+runner holds the lock: a message set aside in the instant after `send` started its runner leaves
+that runner a turn with nothing to read, which ends `error` with `NOTHING_SAID`.
+
 **A stop someone asked for is carried out at the turn's end** (`stop`, `t_stops`). A stop and a host
 going down both reach the runner as SIGTERM, so `stop` writes a row before its signal: how far the
 inbox reached, and whose queue it covers (`replyTo`). A row with none speaks for a person with no

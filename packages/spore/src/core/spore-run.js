@@ -209,10 +209,14 @@ export async function runSpore ({
 
   // Read once a round rather than watched: a burst arrives as one message, and a turn
   // that is between model calls is the only moment it is safe to change what it is doing.
+  // It says how far it reads before it takes what is there: a message set aside meanwhile is
+  // then one or the other, set aside before the event and skipped, or refused after it and read.
   const interject = () => {
-    const said = readInboxFrom(WS, inboxAt, { midTurn: true })
-    if (said.at !== inboxAt) events.emit('inbox_read', { inboxTo: said.at })
-    inboxAt = said.at
+    const reach = readInboxFrom(WS, inboxAt, { midTurn: true }).at
+    if (reach === inboxAt) return []
+    events.emit('inbox_read', { inboxTo: reach })
+    const said = readInboxFrom(WS, inboxAt, { upto: reach })
+    inboxAt = reach
     person ??= said.person
     return said.messages
   }
