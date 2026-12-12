@@ -12,6 +12,7 @@ import { runSpore } from '../src/core/spore-run.js'
 import { createModelClient } from '../src/infra/model-client.js'
 import { enzymeRules } from '../src/delegation/enzyme-catalog.js'
 import { buildContinuation } from '../src/core/continuation.js'
+import { endingOf } from '../src/core/ending.js'
 import { autoLogger } from '../src/observability/logger.js'
 import { ensureOtelInitialized, parseTraceparent, shutdownOtel } from '../src/observability/tracing.js'
 import { SporeError } from '../src/observability/errors.js'
@@ -105,7 +106,7 @@ try {
   // An answer the cell wrapped up rather than finished is only an answer if the
   // precursor says so. Left in place it is indistinguishable from a complete one
   // to the program that reduces fifty of these.
-  const wrapped = Boolean(result.stopReason?.startsWith('soft:'))
+  const wrapped = endingOf(result).kind === 'soft'
   const answered = result.output != null && !(wrapped && plan.precursor.onWrap === 'discard')
   if (answered) {
     mkdirSync(dirname(plan.answerPath), { recursive: true })

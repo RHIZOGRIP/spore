@@ -9,10 +9,11 @@ const AT_A_LIMIT = /^(soft|hard):(.+)$/
 /** What the record's `because` says of a turn that wrapped up because its owner asked it to. */
 export const WRAP_ASKED = 'asked'
 const ITS_OWN = new Set(['answer', 'question'])
+const FINISHED = new Set(['answer', 'question', 'quiet'])
 
 /**
  * @param {{ stopReason: string|null, concluded?: boolean, output?: string|null, because?: string|null, error?: string|null, detail?: string|null }} record
- * @returns {{ kind: 'answer'|'question'|'quiet'|'soft'|'hard'|'cancelled'|'error', dimension: string|null, asked: boolean, said: boolean, partial: boolean, error: string|null, detail: string|null }}
+ * @returns {{ kind: 'answer'|'question'|'quiet'|'soft'|'hard'|'cancelled'|'error', dimension: string|null, asked: boolean, said: boolean, partial: boolean, unfinished: boolean, error: string|null, detail: string|null }}
  */
 export function endingOf (record) {
   const limit = AT_A_LIMIT.exec(record.stopReason ?? '')
@@ -24,6 +25,7 @@ export function endingOf (record) {
     asked: kind === 'soft' && record.because === WRAP_ASKED,
     said,
     partial: said && !ITS_OWN.has(kind),
+    unfinished: !FINISHED.has(kind),
     error: record.error ?? null,
     detail: record.detail ?? null
   }

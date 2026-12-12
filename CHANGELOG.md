@@ -6,6 +6,19 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Every surface reads an ending the same way.** `spore show`, `spore log`, `spore hooks`, the
+  terminal's notification, and the relay go through `endingOf` where they
+  read the stop reason themselves: a turn wrapped up because it was asked says so, and a failed
+  one names its error.
+
+### Added
+
+- **An ending says whether continue carries it on.** `endingOf` answers `unfinished`, true for a
+  turn that ended at a limit, was stopped or failed, so a surface shows its Continue control from
+  it and keeps no list of its own.
+
 ## [1.81.4] — Added: a connector can take one message back
 
 ### Added

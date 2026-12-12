@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
-import { addTo, allowPlugin, annotate, billingFor, bytesText, changeText, define, defaultModel, disallowPlugin, durationText, edit, extend, flush, getKey, interactionOutcome, jobs, list, listApprovals, listPlugins, log, pause, printable, remake, remove, removeFrom, removeSchedule, requestApproval, runningLines, schedules, setDefaultModel, setKey, setSchedule, settings, show, showPlugin, sql, stateWord, stopJob, switchModel, tick, tickReport, unmetered, unpause, upgrade, usage, wrap, CONFIG_FILE, DEFAULT_SPORANGIUM, errorText } from '@rhizogrip/spore'
+import { addTo, allowPlugin, annotate, billingFor, bytesText, changeText, define, defaultModel, disallowPlugin, durationText, edit, endingLine, endingOf, extend, flush, getKey, interactionOutcome, jobs, list, listApprovals, listPlugins, log, pause, printable, remake, remove, removeFrom, removeSchedule, requestApproval, runningLines, schedules, setDefaultModel, setKey, setSchedule, settings, show, showPlugin, sql, stateWord, stopJob, switchModel, tick, tickReport, unmetered, unpause, upgrade, usage, wrap, CONFIG_FILE, DEFAULT_SPORANGIUM, errorText } from '@rhizogrip/spore'
 import { diagnose, hostReport, renderDoctor, renderReport } from './doctor.js'
 import { hook } from './hooks.js'
 import { withMoHint } from './mo.js'
@@ -160,7 +160,7 @@ function renderShow (result) {
     if (!result.jobs.running.length) line('jobs', `none running — ${jobGrant(result.jobs.grant)}`)
     for (const [i, job] of result.jobs.running.entries()) line(i ? '' : 'jobs', runningJob(job))
   }
-  line('turns', `${result.lastTurnNo}${result.last?.stopReason ? `  last ${result.last.stopReason}` : ''}${result.endedAt ? `  ${result.endedAt}` : ''}`)
+  line('turns', `${result.lastTurnNo}${result.last?.stopReason ? `  last ${endingLine(result.last)}` : ''}${result.endedAt ? `  ${result.endedAt}` : ''}`)
   if (result.history) line('history', historyLine(result.history))
   line('spend', unmetered(result.billing) ? `not metered · ${result.billing.label}` : `$${result.treeUsd.toFixed(6)}`)
   line('work', `${result.workUnits} units  (${result.workUnitsOwn} own rounds, ${result.workUnitsChildren} in cells)`)
@@ -322,6 +322,7 @@ function renderLog (result) {
     return
   }
   const why = (turn) => {
+    if (endingOf(turn).asked) return 'as asked  '
     if (!turn.error) return ''
     const detail = turn.detail ? ` — ${turn.detail.split('\n')[0]}` : ''
     const text = `${turn.error}${detail}`

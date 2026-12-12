@@ -15,6 +15,7 @@ import { readConfig, existing, addTo, workspaceFor, CONFIG_FILE, containing, rec
 import { isWorkspace, sporesInHome } from './discover.js'
 import { acquireLock, appendFlush, approvalsIn, asked, definitionPath, DEFINITION_FILE, diskUsage, heldIn, jobsIn, keptCells, openInteractionLine, openInteractions, PRECURSOR_DIR, readInbox, cellsSince, readLock, flushesIn, readTranscript, readTurns, releaseLock, runningLimits, runningReadTo, statePath, turnSummary } from '../core/spore-dir.js'
 import { askApproval } from './approvals.js'
+import { endingOf } from '../core/ending.js'
 import { takeOutcome } from '../core/interactions.js'
 import { sqlLines } from './sql.js'
 import { TOOL_NAMES } from '../core/tool-names.js'
@@ -149,7 +150,7 @@ export function flush ({ ws, by, configFile = CONFIG_FILE } = {}) {
 function openWork (path) {
   const { last } = turnSummary(path)
   return {
-    question: last?.stopReason === 'question' ? last.output : null,
+    question: last && endingOf(last).kind === 'question' ? last.output : null,
     approvals: approvalsIn(path).filter(one => !one.settledAt).map(({ id, place, until }) => ({ id, place, until })),
     jobs: jobsIn(path, { running: true }).map(({ name, startedAt }) => ({ name, startedAt })),
     interactions: openInteractions(path)
@@ -863,6 +864,7 @@ export function log ({ ws, configFile = CONFIG_FILE } = {}) {
     rounds: turn.rounds ?? 0,
     treeUsd: turn.treeUsd,
     workUnits: turn.workUnits ?? 0,
+    because: turn.because ?? null,
     error: turn.error ?? null,
     detail: turn.detail ?? null,
     asked: asked(turn, said)

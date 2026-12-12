@@ -119,7 +119,7 @@ try {
     if (path) process.stderr.write(`\nwritten to ${path}\n`)
   }
 
-  code = result.output != null || result.stopReason === 'quiet' ? 0 : 1
+  code = result.output != null || kind === 'quiet' ? 0 : 1
 } catch (err) {
   console.error(`spore: ${err.detail || err.message}`)
 }

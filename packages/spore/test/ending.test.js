@@ -6,7 +6,7 @@ const record = (fields) => ({ stopReason: 'answer', concluded: true, output: 'do
 
 describe('how a turn ended', () => {
   it('reads an answer and a question as the turn\'s own, said in full', () => {
-    expect(endingOf(record({}))).toEqual({ kind: 'answer', dimension: null, asked: false, said: true, partial: false, error: null, detail: null })
+    expect(endingOf(record({}))).toEqual({ kind: 'answer', dimension: null, asked: false, said: true, partial: false, unfinished: false, error: null, detail: null })
     expect(endingOf(record({ stopReason: 'question', output: 'which one?' }))).toMatchObject({ kind: 'question', said: true, partial: false })
   })
 
@@ -17,6 +17,12 @@ describe('how a turn ended', () => {
   it('names the limit a turn ended at, and its answer there as partial', () => {
     expect(endingOf(record({ stopReason: 'soft:wall', output: 'so far' }))).toMatchObject({ kind: 'soft', dimension: 'wall', said: true, partial: true })
     expect(endingOf(record({ stopReason: 'hard:cost', concluded: false, output: null }))).toMatchObject({ kind: 'hard', dimension: 'cost', said: false, partial: false })
+  })
+
+  it('says which endings continue carries on', () => {
+    const unfinished = (stopReason) => endingOf(record({ stopReason })).unfinished
+    expect(['answer', 'question', 'quiet'].map(unfinished)).toEqual([false, false, false])
+    expect(['soft:wall', 'hard:cost', 'cancelled', 'error'].map(unfinished)).toEqual([true, true, true, true])
   })
 
   it('says a turn wrapped up because it was asked to, which reaching its limit is not', () => {
@@ -33,7 +39,7 @@ describe('how a turn ended', () => {
 
   it('carries a failed turn\'s error and its detail', () => {
     expect(endingOf(record({ stopReason: 'error', concluded: false, output: null, error: 'KILLED', detail: 'the runner was killed' })))
-      .toEqual({ kind: 'error', dimension: null, asked: false, said: false, partial: false, error: 'KILLED', detail: 'the runner was killed' })
+      .toEqual({ kind: 'error', dimension: null, asked: false, said: false, partial: false, unfinished: true, error: 'KILLED', detail: 'the runner was killed' })
   })
 
   it('reads a record with no stop reason from whether it concluded', () => {

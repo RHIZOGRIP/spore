@@ -785,7 +785,7 @@ export function heldIn (ws) {
 export function hookDeliveries (ws, name, { since, limit }) {
   return reading(ws, { count: 0, last: null, deliveries: [] }, db => ({
     ...db.prepare('SELECT count(*) AS count, max(at) AS last FROM inbox WHERE hook = ? AND at > ?').get(name, since),
-    deliveries: db.prepare(`SELECT i.inboxNo, i.at, i.hookEvent AS event, i.hookDelivery AS delivery, i.consumed, t.turnNo, t.stopReason
+    deliveries: db.prepare(`SELECT i.inboxNo, i.at, i.hookEvent AS event, i.hookDelivery AS delivery, i.consumed, t.turnNo, t.stopReason, t.because, t.error
                               FROM inbox i
                               LEFT JOIN turns t ON t.turnNo = (SELECT turnNo FROM turns WHERE inboxFrom < i.inboxNo AND inboxTo >= i.inboxNo ORDER BY turnNo LIMIT 1)
                              WHERE i.hook = ? ORDER BY i.inboxNo DESC LIMIT ?`).all(name, limit)

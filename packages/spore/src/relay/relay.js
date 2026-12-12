@@ -723,7 +723,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     const answer = askedHere ? reply(turn, { brief }) : announce({ record: turn.record, asked: heard }, { brief })
     if (brief && !askedHere) log(`turn ${entry.turnNo} answered ${originOf(heard)} — not said in ${where(conversation)}, which is brief`)
     if (brief) unsaid(turn, conversation)
-    const answered = Boolean(turn.record.output) || turn.record.stopReason === 'quiet'
+    const answered = Boolean(turn.record.output) || endingOf(turn.record).kind === 'quiet'
     const text = entry.attemptedAt === null ? answer : `${MAY_REPEAT}\n\n${answer}`
     const handed = { files: turn.record.deliverables ?? [], more: turn.record.deliverablesMore ?? 0 }
     const answering = mine.at(-1)?.asked ?? null
@@ -821,7 +821,7 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
 
     const owed = await drain(ws)
     if (owed) forget(ws, (state.pending[ws] ?? []).filter(note => read.has(note.inbox) && !owed.has(note.inbox)))
-    if (turn.record.stopReason === 'quiet' && adapter.quiet) await tellQuiet(ws, turn)
+    if (endingOf(turn.record).kind === 'quiet' && adapter.quiet) await tellQuiet(ws, turn)
   }
 
   /**

@@ -663,7 +663,7 @@ log({ ws, configFile }) → { ws, turns, waiting, held, flushes }
 ```
 
 One entry per finished turn, `{ endedAt, stopReason, concluded, rounds, treeUsd, workUnits,
-error, detail, asked }`, where `asked` is the inbox entries it answered. `waiting` is the unread
+because, error, detail, asked }`, where `asked` is the inbox entries it answered. `waiting` is the unread
 inbox entries; `held` is the schedules `held` or `refused`; `flushes` is each flush,
 `{ entryNo, at, by }`.
 Throws `NOT_A_WORKSPACE`, `DEFINITION_INVALID`.
@@ -755,14 +755,15 @@ A `stateOf` result as a person reads it: `dreaming` while the spore dreams, its 
 ### `endingOf`
 
 ```
-endingOf(record) → { kind, dimension, asked, said, partial, error, detail }
+endingOf(record) → { kind, dimension, asked, said, partial, unfinished, error, detail }
 ```
 
 How a finished turn ended, from its record (`stateOf(ws).last`, `readTurns`, a `watchAll` turn's
 `record`). `kind` is `answer`, `question`, `quiet`, `soft`, `hard`, `cancelled` or `error`;
 `dimension` is the limit of a `soft` or `hard` ending (`rounds`, `cost`, `wall`, `progress`), else
 null; `said` is whether the turn has an answer; `partial` is an answer that is not the finished
-one, given at a soft limit or left by a turn that was stopped; `error` and `detail` are the
+one, given at a soft limit or left by a turn that was stopped; `unfinished` is a turn that
+`continueTurn` carries on, one that ended at a limit, was stopped or failed; `error` and `detail` are the
 record's ([INTEGRATION §Refusals](../INTEGRATION.md#refusals)).
 
 ### `endingLine`

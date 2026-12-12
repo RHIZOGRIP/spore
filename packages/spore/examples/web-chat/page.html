@@ -19,7 +19,6 @@
   const el = (id) => document.getElementById(id)
   const line = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text })
   const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
-  const UNFINISHED = ['soft', 'hard', 'cancelled', 'error']
   const said = (ending) => ({ soft: `it wrapped up at its ${ending.dimension} limit`, hard: `it stopped at its ${ending.dimension} limit`, cancelled: 'it was stopped', error: 'it failed' })[ending.kind]
 
   let messages = []
@@ -43,7 +42,7 @@
     }
     const last = messages.at(-1)
     el('stop').hidden = view === null
-    el('continue').hidden = view !== null || last?.from !== 'spore' || !UNFINISHED.includes(last.ending.kind)
+    el('continue').hidden = view !== null || last?.from !== 'spore' || !last.ending.unfinished
   }
 
   new EventSource('/turn').onmessage = ({ data }) => {

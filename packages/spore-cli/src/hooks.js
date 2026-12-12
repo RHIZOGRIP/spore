@@ -1,4 +1,4 @@
-import { durationText, listHooks, showHook, sizeSpelling } from '@rhizogrip/spore'
+import { durationText, endingLine, listHooks, showHook, sizeSpelling } from '@rhizogrip/spore'
 
 import { createServices } from './services.js'
 
@@ -52,7 +52,7 @@ function renderHook (hook) {
     if (spore.triage) console.log(`  triage   ${spore.triage}`)
     for (const held of spore.held) console.log(`  held     since ${held.at}, released ${held.releaseAt}, at the latest ${held.deadline}${held.summary ? ` — ${held.summary}` : ''}`)
     for (const d of spore.deliveries) {
-      const fate = d.turnNo ? `turn ${d.turnNo} ${d.stopReason ?? 'running'}` : d.consumed ? 'read' : 'waiting'
+      const fate = d.turnNo ? `turn ${d.turnNo} ${endingLine(d) || 'running'}` : d.consumed ? 'read' : 'waiting'
       console.log(`  ${d.at}  ${[d.event, d.delivery].filter(Boolean).join(' ')}  ${fate}`)
     }
     for (const cell of spore.cells) {

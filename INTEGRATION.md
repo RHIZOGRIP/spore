@@ -960,7 +960,8 @@ message waits unread for the next turn. A turn stopped by a hard limit ends `har
 The list grows: a reader takes an `error` it does not know as a failure, and shows its `detail`.
 
 `endingOf(record)` reads a record's ending for a surface, so none parses `stopReason`:
-`{ kind, dimension, asked, said, partial, error, detail }`. `asked` is true for a turn that wrapped up because its owner asked it to (`wrap`), which otherwise ends `soft` on `wall` as one that reached its limit does. `kind` is `answer`, `question`, `quiet`,
+`{ kind, dimension, asked, said, partial, unfinished, error, detail }`. `asked` is true for a turn that wrapped up because its owner asked it to (`wrap`), which otherwise ends `soft` on `wall` as one that reached its limit does. `kind` is `answer`, `question`, `quiet`,
 `soft`, `hard`, `cancelled` or `error`; `dimension` is the limit of a `soft` or `hard` ending;
 `said` is whether the turn has an answer; `partial` is an answer that is not the finished one —
-given at a soft limit, or left by a turn that was stopped.
+given at a soft limit, or left by a turn that was stopped; `unfinished` is a turn that continue
+carries on: one that ended at a limit, was stopped or failed.

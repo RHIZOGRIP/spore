@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { resolve } from 'node:path'
 
 import { CALLS_ROOT, callRuns, readCalls } from './call-record.js'
+import { endingOf } from './ending.js'
 import { marksOf } from './marks.js'
 import { textOf } from './message.js'
 import { DATA_DIR, readTranscript } from './spore-dir.js'
@@ -63,7 +64,7 @@ export function buildContinuation (ws, { stopReason, spent, precursor, kept = fa
     `# Stopped: ${stopReason}`,
     '',
     `Spent ${spent?.rounds ?? '?'} rounds, $${(spent?.cost ?? 0).toFixed(4)}, ${Math.round((spent?.wall ?? 0) / 1000)}s.`,
-    stopReason?.startsWith('soft:')
+    endingOf({ stopReason }).kind === 'soft'
       ? 'It wrapped up rather than finishing, so its answer was discarded. What follows is the record, not an account of it.'
       : 'No answer was produced. What follows is the record, not an account of it.',
     ''

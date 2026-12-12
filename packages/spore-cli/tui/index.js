@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import { CombinedAutocompleteProvider, Input, isKeyRelease, Markdown, matchesKey, ProcessTerminal, ScrollView, SelectList, truncateToWidth, TuiAltScreen, visibleWidth, VStack, wrapTextWithAnsi } from '@earendil-works/pi-tui'
-import { applyEvent, changeText, createLive, curate, durationText, endingLine, errorText, extendTurn, flush, grantOf, list, liveIn, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
+import { applyEvent, changeText, createLive, curate, durationText, endingLine, endingOf, errorText, extendTurn, flush, grantOf, list, liveIn, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
 import chalk from 'chalk'
 
 import { runningJob, scheduleLine } from '../src/dispatch.js'
@@ -691,12 +691,12 @@ export async function runTui ({ ws, commands = [], renderTool = null, greeting =
           continue
         }
         const { startedAt, endedAt } = item.turn.record
-        if (Date.parse(endedAt) - Date.parse(startedAt) > LONG_TURN_MS) notify(`${basename(item.ws)}: ${item.turn.record.stopReason}`)
+        if (Date.parse(endedAt) - Date.parse(startedAt) > LONG_TURN_MS) notify(`${basename(item.ws)}: ${endingLine(item.turn.record)}`)
         reload()
         continue
       }
       if (!item.turn) continue
-      const asked = item.turn.record.stopReason === 'question'
+      const asked = endingOf(item.turn.record).kind === 'question'
       state.attention.set(item.ws, { name: basename(item.ws), asked })
       notify(`${basename(item.ws)} ${asked ? 'asked' : 'answered'}`)
       refresh()

@@ -145,9 +145,9 @@ export function continueTurn (ws, options = {}) {
   if (state.state === RUNNING) return refused('running')
   if (readInbox(workspace).some(entry => !entry.consumed && entry.asks)) return wake(workspace, options)
   if (!state.last) return refused('nothing')
-  const { kind } = endingOf(state.last)
+  const { kind, unfinished } = endingOf(state.last)
   if (kind === 'question') return refused('question')
-  if (kind === 'answer' || kind === 'quiet') return refused('finished')
+  if (!unfinished) return refused('finished')
   return send(workspace, CARRY_ON, options)
 }
 

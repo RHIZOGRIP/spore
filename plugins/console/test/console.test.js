@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
+import { endingOf } from '@rhizogrip/spore'
 import { botPath, routesOf } from '@rhizogrip/spore/relay'
 
 import { CONSOLE, createAdapter, listenOf, messageOf } from '../src/adapter.js'
@@ -89,15 +90,16 @@ describe('the adapter', () => {
 
   it('writes an answer as its turn\'s reply or question, a working message as working, and anything else as a notice', async () => {
     const asked = events.say('u1', 'a', { text: 'hello', files: [] }).event.seq
+    const turn = { turnNo: 4, stopReason: 'question', ending: endingOf({ stopReason: 'question', output: 'Which one?' }) }
     const note = await adapter.post('u1', 'working…', { as: 'main', for: [{ person: 'u1', said: 'hello' }] })
     await adapter.edit('u1', note, 'working… · 1 read')
-    await adapter.post('u1', 'Which one?', { answering: String(asked), as: 'main', turn: { turnNo: 4, stopReason: 'question' }, origin: null })
+    await adapter.post('u1', 'Which one?', { answering: String(asked), as: 'main', turn, origin: null })
     await adapter.remove('u1', note)
     await adapter.post('u1', 'nothing is running', { as: 'main' })
     expect(events.after('u1', asked, 10).map(({ seq, at, person, ...event }) => event)).toEqual([
       { type: 'working', spore: 'main', text: 'working…', for: [{ person: 'u1', said: 'hello' }] },
       { type: 'working', note: Number(note), text: 'working… · 1 read' },
-      { type: 'question', spore: 'main', text: 'Which one?', answers: [asked], turn: { turnNo: 4, stopReason: 'question' }, origin: null },
+      { type: 'question', spore: 'main', text: 'Which one?', answers: [asked], turn, origin: null },
       { type: 'working', note: Number(note), removed: true },
       { type: 'notice', spore: 'main', text: 'nothing is running' }
     ])
