@@ -56,11 +56,13 @@ const fanout = async (args) => {
         SPORE_WS: root
       }
     })
-    return { code: 0, report: JSON.parse(stdout), stderr }
+    return { code: 0, report: JSON.parse(stdout), bytes: Buffer.byteLength(stdout), stderr }
   } catch (e) {
-    return { code: e.code, report: e.stdout ? JSON.parse(e.stdout) : null, stderr: e.stderr }
+    return { code: e.code, report: e.stdout ? JSON.parse(e.stdout) : null, bytes: Buffer.byteLength(e.stdout), stderr: e.stderr }
   }
 }
+
+const full = () => JSON.parse(readFileSync(resolve(root, 'parts/fanout.json'), 'utf8'))
 
 const start = async (reply) => {
   broker = createModelServer({
@@ -119,7 +121,9 @@ describe('a fan-out that finishes', () => {
     expect(r.report.parts).toBe(3)
     expect(r.report.answered).toBe(3)
     expect(r.report.unfinished).toEqual([])
-    expect(r.report.answers.sort()).toEqual(['parts/a/data/out.txt', 'parts/b/data/out.txt', 'parts/c/data/out.txt'])
+    expect(r.report).toMatchObject({ counts: { unfinished: 0, failed: 0, neverStarted: 0, skipped: 0 }, full: 'parts/fanout.json' })
+    expect(r.report.answers).toBeUndefined()
+    expect(full().answers.sort()).toEqual(['parts/a/data/out.txt', 'parts/b/data/out.txt', 'parts/c/data/out.txt'])
     expect(readFileSync(resolve(root, 'parts/a/data/out.txt'), 'utf8')).toBe('PART A')
     // Every cell spent through the one broker, and the report adds up to what it saw.
     expect(r.report.cost).toBeCloseTo(broker.ledger.children, 5)
@@ -142,7 +146,7 @@ describe('a fan-out that has to finish what an earlier one left', () => {
     const r = await fanout(['--precursor', 'worker', '--parts', 'parts', '--answer', 'data/out.txt'])
     expect(r.code, r.stderr).toBe(0)
     expect(r.report.answered).toBe(1)
-    expect(r.report.answers).toEqual(['parts/a--2/data/out.txt'])
+    expect(full().answers).toEqual(['parts/a--2/data/out.txt'])
     // Staged from the first attempt, not just the prompt: a part whose prompt names a
     // file it was given has to be given it again.
     expect(readFileSync(resolve(root, 'parts/a--2/material.txt'), 'utf8')).toBe('the material')
@@ -249,5 +253,46 @@ describe('a fan-out in a turn that wraps', () => {
     expect(r.code).toBe(1)
     expect(r.report).toMatchObject({ parts: 5, answered: 1, unfinished: [], wrapped: true })
     expect(r.report.neverStarted).toEqual([{ part: 'b' }, { part: 'c' }, { part: 'd' }, { part: 'e' }])
+  })
+})
+
+describe('a fan-out over a thousand parts', () => {
+  const names = Array.from({ length: 1000 }, (_, i) => `p${String(i).padStart(4, '0')}`)
+  const INLINE = 4096
+
+  it('prints a report short enough to be shown where it is printed, and keeps every part in the file it names', async () => {
+    for (const name of names) part(name, { frame: { precursor: 'worker', ws: `parts/${name}`, answer: 'data/out.txt', stopReason: 'answer' } })
+    await start(eachAnswers)
+
+    const r = await fanout(ARGS)
+    expect(r.code, r.stderr).toBe(0)
+    expect(r.bytes).toBeLessThanOrEqual(INLINE)
+    expect(r.report).toMatchObject({ parts: 1000, answered: 1000, full: 'parts/fanout.json' })
+    expect(full().answers).toHaveLength(1000)
+  })
+
+  it('does when none can be retried, naming the first ten and counting them all', async () => {
+    for (const name of names) part(name, { prompt: null, frame: { precursor: 'worker', ws: `parts/${name}`, answer: null, stopReason: 'hard:rounds' } })
+    await start(eachAnswers)
+
+    const r = await fanout(ARGS)
+    expect(r.code).toBe(1)
+    expect(r.bytes).toBeLessThanOrEqual(INLINE)
+    expect(r.report).toMatchObject({ parts: 1000, answered: 0, counts: { skipped: 1000 } })
+    expect(r.report.skipped).toEqual(names.slice(0, 10).map(name => ({ part: name, reason: 'no in.md to retry from' })))
+    expect(full().skipped).toHaveLength(1000)
+  })
+
+  it('does when its turn has wrapped before any started', async () => {
+    for (const name of names) part(name)
+    await start(eachAnswers)
+    turnRunning(0)
+
+    const r = await fanout(ARGS)
+    expect(r.code).toBe(1)
+    expect(r.bytes).toBeLessThanOrEqual(INLINE)
+    expect(r.report).toMatchObject({ parts: 1000, answered: 0, wrapped: true, counts: { neverStarted: 1000 } })
+    expect(r.report.neverStarted).toEqual(names.slice(0, 10).map(name => ({ part: name })))
+    expect(full().neverStarted).toHaveLength(1000)
   })
 })

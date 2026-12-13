@@ -2823,6 +2823,13 @@ the number nobody could size by hand is derived from one already declared; and t
 decides whether a part answered**, not the turn record, because under `on-wrap: discard` the loop
 answers and the spawn throws it away, leaving nothing to reduce.
 
+**The report is read where it is printed.** A call's output is shown to the agent only under
+4096 bytes, and a turn in its wrap round has no call left to read a file with, so the line on
+stdout is held under that whatever the number of parts: the counts and the flags, which are what
+the agent acts on, and the first ten parts of each kind that did not answer, fewer when their
+names are long. Every part, and where each answer is, goes to `fanout.json` in the parts
+directory, which the report names and a reducer reads.
+
 **A fan-out ends with its turn's wrap.** The loop sees a wrap only between rounds, and a fan-out
 is one call, so the program reads the running turn's limits itself each time it is about to start
 a part. Once the turn's soft wall has passed, or its owner asked it to wrap, it starts no further

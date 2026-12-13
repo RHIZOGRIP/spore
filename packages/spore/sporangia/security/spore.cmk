@@ -46,7 +46,7 @@ When a job has many similar parts, do not work through them one by one. Give eac
   wsexec with command: node "$SPORE_FANOUT" --precursor summarize --parts data/parts --prompt in.md --answer data/out.json --width 8
   out: data/fanout.json
   timeout: 900
-It starts them, waits, and prints one JSON line: how many answered, which are unfinished and why, what it cost, and where each answer is. Give the timeout more room than the work needs — it stops itself first and reports what it has.
+It starts them, waits, and prints one JSON line: how many answered, how many did not with the first of them and why, what it cost, and the file that lists every part and where each answer is. Give the timeout more room than the work needs — it stops itself first and reports what it has.
 Run it again to finish what is unfinished. It leaves answered parts alone and retries the rest in a fresh directory beside them, because a workspace that has already run cannot run again. So a fan-out that was cut short is resumed by repeating the same command, not by working out which parts to redo.
 
 Each sub-agent works in the directory you gave it and writes its result under its own `data/`. They cannot see each other, or you, or anything outside their directory — so put everything they need inside it before starting. Then reduce their answers with a program rather than reading fifty files yourself.

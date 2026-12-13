@@ -16,6 +16,7 @@ import { relative, resolve } from 'node:path'
 import minimist from 'minimist'
 
 import { parseDefinition } from '../src/delegation/definition.js'
+import { INLINE_BUDGET } from '../src/core/call-record.js'
 import { TOOL_NAMES } from '../src/core/tool-names.js'
 import { attemptOf, failingAlike, planFanout, stageAttempt } from '../src/delegation/fanout.js'
 import { runningLimits } from '../src/core/spore-dir.js'
@@ -25,6 +26,8 @@ const SPAWN = resolve(NATIVE_DIR, 'spore-spawn')
 const FAIL_ALIKE = 3
 const WAVE_SLACK_MS = 30_000
 const SPAWN_ERR = 'spawn.err'
+const FULL_REPORT = 'fanout.json'
+const LISTED = 10
 // Under the 120 s a command may go silent before exec kills it as idle.
 const HEARTBEAT_MS = 60_000
 
@@ -51,7 +54,11 @@ because a workspace that has run cannot run again.
 
 Stops early when the first ${FAIL_ALIKE} finished parts all stopped the same way and none
 answered. Starts no further part once the turn it runs in wraps: those running end
-under their own limits, and the rest are reported as never started. Prints one JSON report.`)
+under their own limits, and the rest are reported as never started.
+
+Prints one JSON report, short enough to be read where it is printed whatever the number
+of parts: the counts, and the first ${LISTED} parts of each kind that did not answer. Every
+part, and where each answer is, is in <parts>/${FULL_REPORT}, which the report names.`)
   process.exit(0)
 }
 
@@ -170,22 +177,35 @@ const answered = results.filter(r => r.answered)
 const unfinished = results.filter(r => !r.answered).map(r => ({ part: r.part, stopReason: r.stopReason }))
 const parts = plan.done.length + scheduled.length + plan.skipped.length
 
-console.log(JSON.stringify({
+// A part that never produced a frame has no stop reason to give, so what it has
+// instead is the reason its spawn died.
+const failed = results.filter(r => r.failed).map(r => ({ part: r.part, error: r.failed }))
+const lists = { unfinished, failed, neverStarted, skipped: plan.skipped }
+const fullPath = resolve(partsDir, FULL_REPORT)
+
+// What the agent acts on is the counts and the flags, and a call's output is shown to it
+// only under INLINE_BUDGET: the lists are cut to fit, and all of them go to a file.
+const report = (listed) => ({
   precursor: argv.precursor,
   parts,
   answered: answered.length,
-  unfinished,
-  // A part that never produced a frame has no stop reason to give, so what it has
-  // instead is the reason its spawn died.
-  failed: results.filter(r => r.failed).map(r => ({ part: r.part, error: r.failed })),
-  neverStarted,
-  skipped: plan.skipped,
+  counts: Object.fromEntries(Object.entries(lists).map(([kind, list]) => [kind, list.length])),
+  ...Object.fromEntries(Object.entries(lists).map(([kind, list]) => [kind, list.slice(0, listed)])),
   cost: Math.round(results.reduce((total, r) => total + (r.cost || 0), 0) * 1000000) / 1000000,
   stoppedEarly,
   timedOut: Date.now() >= deadline || undefined,
   wrapped: wrapped || undefined,
+  full: relative(process.cwd(), fullPath)
+})
+
+writeFileSync(fullPath, JSON.stringify({
+  ...report(Infinity),
   answers: answered.map(r => relative(process.cwd(), resolve(r.ws, argv.answer)))
-}))
+}) + '\n')
+
+let listed = LISTED
+while (listed > 0 && Buffer.byteLength(JSON.stringify(report(listed))) + 1 > INLINE_BUDGET) listed--
+console.log(JSON.stringify(report(listed)))
 
 // Success is every part answered. Comparing answers against collected results only
 // said "nothing failed among the things that ran", so a batch whose one part was

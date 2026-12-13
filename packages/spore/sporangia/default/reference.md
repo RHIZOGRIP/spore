@@ -375,11 +375,22 @@ puts each answer at `data/parts/<part>/data/out.json`.
 
 Run it again to finish what is unfinished. `--help` lists the rest. While it runs it
 writes a line to stderr as each part ends, and one a minute while parts are still going;
-its report is the one JSON line on stdout.
+its report is the one JSON line on stdout, short enough to be shown to you with the call
+whatever the number of parts:
+
+- `parts` and `answered`, and `counts` of the parts that did not answer: `unfinished` (ran and
+  stopped without an answer), `failed` (the spawn itself died), `neverStarted`, `skipped`
+  (cannot be retried).
+- `unfinished`, `failed`, `neverStarted` and `skipped` name the first ten of each at most;
+  `counts` is how many there are.
+- `cost`, and `stoppedEarly`, `timedOut` or `wrapped` when it did not run to the end.
+- `full` is a file holding the same report with every part listed, and `answers`: where each
+  answer is. A part retried answers in `<part>--2`, so read the paths from there rather than
+  building them.
 
 Once your turn wraps — its soft `wall` is reached, or its owner asked it to wrap — it starts
-no further part: those running end under their own limits, the rest are listed in
-`neverStarted`, and the report says `wrapped: true`. Answer with what is done and what is
+no further part: those running end under their own limits, the rest are counted in
+`counts.neverStarted`, and the report says `wrapped: true`. Answer with what is done and what is
 left; running it again in a later turn starts the rest.
 
 ### When that does not fit
