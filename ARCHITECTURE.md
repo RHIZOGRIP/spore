@@ -2813,6 +2813,13 @@ the number nobody could size by hand is derived from one already declared; and t
 decides whether a part answered**, not the turn record, because under `on-wrap: discard` the loop
 answers and the spawn throws it away, leaving nothing to reduce.
 
+**A fan-out ends with its turn's wrap.** The loop sees a wrap only between rounds, and a fan-out
+is one call, so the program reads the running turn's limits itself each time it is about to start
+a part. Once the turn's soft wall has passed, or its owner asked it to wrap, it starts no further
+part and stops nothing: the cells running end under their own limits, the rest are reported as
+never started with `wrapped: true`, and the next turn's run starts them. Outside a running turn
+nothing wraps it.
+
 ### `--detach`
 
 **With `--detach`, `spawn` returns once the cell is running**, printing where it is and the supervisor's pid; its `spawn.json` holds the result frame

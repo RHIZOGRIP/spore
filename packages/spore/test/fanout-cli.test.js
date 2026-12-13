@@ -13,12 +13,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createModelServer, testSocket, suppliedKey } from './fixtures/model-server.js'
-import { writeTurnRecords } from '../src/core/spore-dir.js'
+import { wrapTurn } from '../src/core/limits.js'
+import { statePath, writeTurnRecords } from '../src/core/spore-dir.js'
+import { native } from '../src/native.js'
 import { outsideWorkspace } from './fixtures/outside-ws.js'
 import { answers, calls, scriptedMo } from './fixtures/scripted-model.js'
 
@@ -68,6 +71,27 @@ const start = async (reply) => {
   })
   await broker.listen()
 }
+
+const turnRunning = (softWall) => {
+  const turn = native.beginTurn(root)
+  const db = new DatabaseSync(statePath(root))
+  const add = db.prepare("INSERT INTO t_limits (turnId, at, dimension, soft, hard, why) VALUES (?, ?, ?, ?, ?, 'start')")
+  for (const [dimension, soft, hard] of [['rounds', 40, 45], ['cost', 0.5, 0.75], ['wall', softWall, 3_600_000]]) {
+    add.run(turn, new Date().toISOString(), dimension, soft, hard)
+  }
+  db.close()
+}
+
+const turnGone = () => {
+  for (const suffix of ['', '-wal', '-shm']) rmSync(statePath(root) + suffix, { force: true })
+}
+
+const slowFirst = (ms) => async (input) => {
+  if (asked(input) === 'part a') await new Promise(resolve => setTimeout(resolve, ms))
+  return answers(asked(input).toUpperCase())
+}
+
+const ARGS = ['--precursor', 'worker', '--parts', 'parts', '--answer', 'data/out.txt', '--width', '1']
 
 const eachAnswers = async (input) => answers(asked(input).toUpperCase())
 
@@ -184,5 +208,42 @@ describe('a fan-out that stops', () => {
     expect(r.report.timedOut).toBe(true)
     expect(r.report.answered).toBe(0)
     expect(existsSync(resolve(root, 'parts/slow/data/out.txt'))).toBe(false)
+  })
+})
+
+describe('a fan-out in a turn that wraps', () => {
+  it('starts no further part past the turn\'s soft wall, lets the running one answer, and starts the rest when run again', async () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e']) part(name)
+    await start(slowFirst(6000))
+    turnRunning(3000)
+
+    const r = await fanout(ARGS)
+    expect(r.code).toBe(1)
+    expect(r.report).toMatchObject({ parts: 5, answered: 1, unfinished: [], wrapped: true })
+    expect(r.report.neverStarted).toEqual([{ part: 'b' }, { part: 'c' }, { part: 'd' }, { part: 'e' }])
+    expect(r.report.timedOut).toBeUndefined()
+    expect(readFileSync(resolve(root, 'parts/a/data/out.txt'), 'utf8')).toBe('PART A')
+    expect(existsSync(resolve(root, 'parts/b/spawn.json'))).toBe(false)
+
+    turnGone()
+    const again = await fanout(ARGS)
+    expect(again.code).toBe(0)
+    expect(again.report).toMatchObject({ parts: 5, answered: 5, neverStarted: [] })
+    expect(again.report.wrapped).toBeUndefined()
+  })
+
+  it('does the same when the turn is asked to wrap while it runs', async () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e']) part(name)
+    await start(slowFirst(2000))
+    turnRunning(1_200_000)
+
+    const running = fanout(ARGS)
+    while (!existsSync(resolve(root, 'parts/a/spawn.json'))) await new Promise(resolve => setTimeout(resolve, 50))
+    expect(wrapTurn(root)).toMatchObject({ why: 'wrap' })
+
+    const r = await running
+    expect(r.code).toBe(1)
+    expect(r.report).toMatchObject({ parts: 5, answered: 1, unfinished: [], wrapped: true })
+    expect(r.report.neverStarted).toEqual([{ part: 'b' }, { part: 'c' }, { part: 'd' }, { part: 'e' }])
   })
 })

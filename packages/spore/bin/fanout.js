@@ -18,6 +18,7 @@ import minimist from 'minimist'
 import { parseDefinition } from '../src/delegation/definition.js'
 import { TOOL_NAMES } from '../src/core/tool-names.js'
 import { attemptOf, failingAlike, planFanout, stageAttempt } from '../src/delegation/fanout.js'
+import { runningLimits } from '../src/core/spore-dir.js'
 import { NATIVE_DIR } from '../src/native.js'
 
 const SPAWN = resolve(NATIVE_DIR, 'spore-spawn')
@@ -49,7 +50,8 @@ workspace was started and did not finish is retried in a fresh <part>--2 beside 
 because a workspace that has run cannot run again.
 
 Stops early when the first ${FAIL_ALIKE} finished parts all stopped the same way and none
-answered. Prints one JSON report.`)
+answered. Starts no further part once the turn it runs in wraps: those running end
+under their own limits, and the rest are reported as never started. Prints one JSON report.`)
   process.exit(0)
 }
 
@@ -80,6 +82,18 @@ const deadline = Date.now() + (Number(argv.timeout) * 1000 || waves * definition
 const results = [...plan.done]
 const running = new Map()
 let stoppedEarly = null
+let wrapped = false
+
+const turnWraps = () => {
+  let turn
+  try {
+    turn = runningLimits(spore)
+  } catch (err) {
+    process.stderr.write(`fanout: cannot read the turn's limits (${err.message}); looking again at the next part\n`)
+    return false
+  }
+  return turn !== null && Date.now() >= Date.parse(turn.startedAt) + turn.limits.wall.soft
+}
 
 const startOne = (entry) => {
   const ws = stageAttempt(entry, argv.prompt)
@@ -120,7 +134,8 @@ const startOne = (entry) => {
 // ones an early stop never reached made a batch look smaller than it was.
 const scheduled = [...plan.run]
 const pending = [...plan.run]
-let neverStarted = []
+const neverStarted = []
+const leaveTheRest = () => neverStarted.push(...pending.splice(0).map(entry => ({ part: entry.part })))
 let lastSaid = Date.now()
 
 function progress (what) {
@@ -131,7 +146,14 @@ function progress (what) {
 
 for (;;) {
   if (stoppedEarly === null && Date.now() < deadline) {
-    while (pending.length && running.size < width) startOne(pending.shift())
+    while (pending.length && running.size < width) {
+      if (turnWraps()) {
+        wrapped = true
+        leaveTheRest()
+        break
+      }
+      startOne(pending.shift())
+    }
   }
   if (!running.size) break
   await new Promise(resolve => setTimeout(resolve, 200))
@@ -140,7 +162,7 @@ for (;;) {
   stoppedEarly = stoppedEarly ?? failingAlike(results.filter(r => r.started), FAIL_ALIKE)
   if (stoppedEarly !== null || Date.now() >= deadline) {
     for (const child of running.keys()) child.kill('SIGTERM')
-    neverStarted = pending.splice(0).map(entry => ({ part: entry.part }))
+    leaveTheRest()
   }
 }
 
@@ -161,6 +183,7 @@ console.log(JSON.stringify({
   cost: Math.round(results.reduce((total, r) => total + (r.cost || 0), 0) * 1000000) / 1000000,
   stoppedEarly,
   timedOut: Date.now() >= deadline || undefined,
+  wrapped: wrapped || undefined,
   answers: answered.map(r => relative(process.cwd(), resolve(r.ws, argv.answer)))
 }))
 

@@ -377,6 +377,11 @@ Run it again to finish what is unfinished. `--help` lists the rest. While it run
 writes a line to stderr as each part ends, and one a minute while parts are still going;
 its report is the one JSON line on stdout.
 
+Once your turn wraps — its soft `wall` is reached, or its owner asked it to wrap — it starts
+no further part: those running end under their own limits, the rest are listed in
+`neverStarted`, and the report says `wrapped: true`. Answer with what is done and what is
+left; running it again in a later turn starts the rest.
+
 ### When that does not fit
 
 `$SPORE_SPAWN` is the single-cell command underneath it:

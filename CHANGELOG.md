@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.82.0] — Added: a fan-out that ends with its turn's wrap, and one follower for every surface
 
 ### Changed
 
@@ -21,6 +21,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Added
 
+- **A fan-out ends with its turn's wrap.** Once the turn `$SPORE_FANOUT` runs in reaches its soft
+  wall or is asked to wrap, it starts no further part, lets the running cells end under their own
+  limits, and reports the rest as `neverStarted` with `wrapped: true`. Before, it ran on until the
+  turn's hard wall killed the call and every cell in it.
 - **An ending says whether continue carries it on.** `endingOf` answers `unfinished`, true for a
   turn that ended at a limit, was stopped or failed, so a surface shows its Continue control from
   it and keeps no list of its own.
@@ -29,6 +33,11 @@ All notable changes to this project are documented here. Format follows
 - **One follower for every surface.** `createFollower` folds the running turns of the spores a
   surface follows and says when a view starts and is over; `watchLive`, `spore send`, the
   terminal and the relay follow through it.
+
+### Fixed
+
+- A fan-out at a width above one that stopped early or at its deadline reported `neverStarted`
+  empty while the cells it stopped were still ending. It lists every part it never started.
 
 ## [1.81.4] — Added: a connector can take one message back
 
