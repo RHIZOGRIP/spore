@@ -12,12 +12,23 @@ All notable changes to this project are documented here. Format follows
   terminal's notification, and the relay go through `endingOf` where they
   read the stop reason themselves: a turn wrapped up because it was asked says so, and a failed
   one names its error.
+- **A working message keeps what happened in the turn.** `renderLive` shows the turn's last five
+  notes (a retry, an answer sent back, a limit raised) where it showed only what the loop was
+  doing about the current round; `spore send` keeps to the latest one.
+- **A working message shows its turn from the turn's first event the relay saw.** The relay folds
+  a spore's events whether or not a message waits on it, so a message that joins a running turn
+  is shown the calls made before it, where its view began empty.
 
 ### Added
 
 - **An ending says whether continue carries it on.** `endingOf` answers `unfinished`, true for a
   turn that ended at a limit, was stopped or failed, so a surface shows its Continue control from
   it and keeps no list of its own.
+- **A fan-out shows what its cells have spent.** The `cells` event and the live view carry `usd`
+  per precursor beside `started` and `ended`, and the terminal shows it.
+- **One follower for every surface.** `createFollower` folds the running turns of the spores a
+  surface follows and says when a view starts and is over; `watchLive`, `spore send`, the
+  terminal and the relay follow through it.
 
 ## [1.81.4] — Added: a connector can take one message back
 

@@ -702,7 +702,7 @@ embedder, from outside the turn. `turn_end` is written by the supervisor.
 | `tool_end` | `name`, `callId`, `durationMs`, `error`, `outcome`, `result` (its first 200 characters) — `outcome` is `ok`; `exit` with `exit`, a command that ran to its end and exited non-zero; `killed` with `killed` (`deadline` or `idle`); `signal` with `signal`; `spawn`; or `refused` |
 | `tool_block` | `name`, `reason` |
 | `heartbeat` | `phase` (`answer` or `tool`), `elapsedMs`, `tool` |
-| `cells` | `cells`, each `{ precursor, started, ended }`: how many cells of each precursor have started and how many have ended, as the turn's runner counts them; written while a call runs, when the counts change |
+| `cells` | `cells`, each `{ precursor, started, ended, usd }`: how many cells of each precursor have started, how many have ended and what they have spent so far, as the turn's runner counts them; written while a call runs, when any of it changes |
 | `mohdel_idle` | `sinceMs`: the provider has said nothing for that long in a model call, reported every 30 s while it stays silent |
 | `usage` | one model call of the loop's own: `model`, `input`, `output`, `thinking`, `cacheWrite`, `cacheRead`, `cost` (as the provider priced it, unsettled), `elapsedMs`, `maxInterFrameMs` (the provider's longest silence in the call), `idleEventCount` and `idleMaxMs` (its `mohdel_idle` reports) |
 | `wrap` | `dimension`, the spend at that point, and for a stall `tool` and `because` |

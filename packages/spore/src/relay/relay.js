@@ -19,7 +19,7 @@ import { EVERY, filesOf, namesOf, reactionsOf, routesOf, traceOf } from './bot-f
 import { createDelivery } from './delivery.js'
 import { announce, endingTold, leftOut, notCome, originOf, pieces, reply, statusText, waiting } from './render.js'
 import { bytesText, sizeSpelling } from '../core/units.js'
-import { applyEvent, createLive, liveView, renderLive } from '../library/live.js'
+import { createFollower, liveView, renderLive } from '../library/live.js'
 import { isZone, runningLimits } from '../core/spore-dir.js'
 import { loadState, saveState } from './state.js'
 
@@ -624,19 +624,21 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
     }
   }
 
+  const follower = createFollower({ startedAt: startedAtOf })
+
+  /** Lets go of the working messages' view of `ws` once it is no longer the one its events are folded into. */
   const unshow = (ws) => {
+    if (shown.get(ws)?.live === follower.live(ws)) return
     clearTimeout(shown.get(ws)?.timer)
     shown.delete(ws)
   }
 
   const onEvent = (ws, event) => {
-    const of = shown.get(ws)?.turnId
-    if (event.event === 'turn_end' || (of && event.turnId && of !== event.turnId)) unshow(ws)
-    if (event.event === 'turn_end' || !state.pending[ws]?.length) return
-    if (!shown.has(ws)) shown.set(ws, { turnId: event.turnId, live: createLive({ startedAt: startedAtOf(ws) }), timer: null, at: 0 })
+    const { live } = follower.take(ws, event)
+    unshow(ws)
+    if (live === null || !state.pending[ws]?.length) return
+    if (!shown.has(ws)) shown.set(ws, { live, timer: null, at: 0 })
     const lines = shown.get(ws)
-    lines.turnId ??= event.turnId
-    applyEvent(lines.live, event)
     if (lines.timer) return
     const now = Date.now()
     if (state.pending[ws].every(entry => paintOf(lines.live, entry, now).key === painted.get(entry))) return
@@ -803,7 +805,8 @@ export function createRelay ({ adapter, botFile, statePath, env, log, configFile
   }
 
   const onTurn = async (ws, turn) => {
-    if (shown.get(ws)?.turnId === turn.record.turnId) unshow(ws)
+    follower.close(ws, turn.record.turnId)
+    unshow(ws)
 
     const read = new Set(turn.asked.map(entry => entry.inboxNo))
     const left = (state.pending[ws] ?? []).filter(entry => !read.has(entry.inbox))

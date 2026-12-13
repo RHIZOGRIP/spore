@@ -25,7 +25,7 @@ export { fork, forkWorkspace, readFork } from './core/fork.js'
 export { watch, watchAll, turnsSince, outcome } from './library/watch.js'
 export { follow } from './library/follow.js'
 export { printable } from './library/printable.js'
-export { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from './library/live.js'
+export { annotateTurn, applyEvent, cellsLine, createFollower, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from './library/live.js'
 export { describeCall } from './core/call-table.js'
 
 // What exists, what one is, what it has done — the read verbs the `spore` command prints.

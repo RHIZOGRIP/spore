@@ -307,16 +307,43 @@ liveIn(ws) → { live, seq } | null
 The turn `ws` is running, folded from its events since the last turn ended and timed from its own
 start, and `seq`, the last event read, to follow on from with `watch`; `null` when nothing runs.
 
+### `createFollower`
+
+```
+createFollower({ startedAt }) → { open(ws), take(ws, event), live(ws), close(ws, turnId) }
+```
+
+The running turns of the spores a surface follows, each folded from the events it is handed
+(`watch`, `watchAll`, `readEvents`), so no surface decides for itself when a view starts or is
+over. `open(ws)` starts from where the running turn stands, as `liveIn` reads it, and answers the
+`seq` to read on from, or `null` when nothing runs. `take(ws, event)` folds one event and answers
+`{ live, changed }`: `changed` as `applyEvent` says, and `live` null for the `turn_end` that ended
+the turn; an event of another turn starts a new view, a runner having carried straight on.
+`live(ws)` is the view as it stands, or `null`. `close(ws, turnId)` lets go of it, of that turn's
+alone when one is named. `startedAt(ws)` says when a turn first seen through an event started, and
+is read from the workspace unless given. `watchLive`, `spore send`, the terminal and the relay all
+follow through it.
+
 ### `renderLive`
 
 ```
-renderLive(live, { level = 'plain', now = Date.now() }) → string[]
+renderLive(live, { level = 'plain', now = Date.now(), notes = 5 }) → string[]
 ```
 
 The default rendering, plain text lines: `working…` with how many calls ran and, from a minute,
 for how long; the embedder's line; the headline; the current call by its title; why the turn is wrapping up. `level` is
-`brief`, `plain` (adds how the call ended and which limit was reached) or `details` (the call's
+`brief`, `plain` (adds how the call ended, which limit was reached and the last `notes` things
+that happened in the turn: a retry, an answer sent back, a limit raised) or `details` (the call's
 path or command).
+
+### `cellsLine`
+
+```
+cellsLine({ precursor, started, ended }) → string
+```
+
+One entry of a view's `cells` as the default rendering words it: `checker: 3 cells started, 1
+ended`. It says nothing of spend.
 
 ### `liveView`
 
@@ -328,8 +355,8 @@ The running turn as data, for a surface that lays it out itself: what `renderLiv
 `level`. `calls` are each `{ id, title, category, done, startedAt, durationMs, ending }`: `id` holds
 from one view to the next, the title is the call's path or command at `details`, `startedAt` times a
 call still running, `ending` is how it ended when that is worth saying. `notes` are what happened
-in the turn so far, `cells` how many cells of each precursor have started and ended in the round
-(`{ precursor, started, ended }`), `notice` what the loop is doing about the round it is in (a
+in the turn so far, `cells` how many cells of each precursor have started and ended in the round and what they
+have spent (`{ precursor, started, ended, usd }`; `cellsLine` words the counts), `notice` what the loop is doing about the round it is in (a
 retry, an answer sent back), and `stalled` is `{ sinceMs }` while the model has gone silent. `wrappingUp` says the
 turn is wrapping up and `wrapping` the limit it reached; `text` is the answer as far as it is
 written.

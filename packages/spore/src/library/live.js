@@ -206,6 +206,40 @@ export function liveIn (ws) {
 }
 
 /**
+ * The running turns of the spores a surface follows, each folded from the events it is handed:
+ * the one place that says when a view starts and when it is over — its turn ended, or an event of
+ * another turn arrived, a runner having carried straight on. `open` starts from where a spore's
+ * running turn stands and answers the `seq` to read on from, null when nothing runs; `take` folds
+ * one event and answers `{ live, changed }`, `live` null for the event that ended the turn;
+ * `close` lets go of a view, of that turn's alone when one is named.
+ */
+export function createFollower ({ startedAt = (ws) => runningLimits(ws)?.startedAt ?? null } = {}) {
+  const turns = new Map()
+  return {
+    open (ws) {
+      turns.delete(ws)
+      const running = liveIn(ws)
+      if (!running) return null
+      turns.set(ws, { turnId: null, live: running.live })
+      return running.seq
+    },
+    take (ws, event) {
+      const of = turns.get(ws)?.turnId
+      if (event.event === 'turn_end' || (of && event.turnId && of !== event.turnId)) turns.delete(ws)
+      if (event.event === 'turn_end') return { live: null, changed: true }
+      if (!turns.has(ws)) turns.set(ws, { turnId: null, live: createLive({ startedAt: startedAt(ws) }) })
+      const turn = turns.get(ws)
+      turn.turnId ??= event.turnId ?? null
+      return { live: turn.live, changed: applyEvent(turn.live, event) }
+    },
+    live: (ws) => turns.get(ws)?.live ?? null,
+    close (ws, turnId) {
+      if (turnId === undefined || turns.get(ws)?.turnId === turnId) turns.delete(ws)
+    }
+  }
+}
+
+/**
  * A line of the embedder's own — an estimate, a place in a queue — shown under the running turn's
  * header on every surface until `null` takes it away or the turn ends. `{ seq }`, or
  * `{ refused: 'idle' }` when nothing runs.
@@ -243,16 +277,19 @@ const ending = (call) =>
           ? ' — failed'
           : call.durationMs >= SLOW_MS ? ` — ${Math.round(call.durationMs / 1000)} s` : ''
 
+export const cellsLine = ({ precursor, started, ended }) => `${precursor}: ${started} cell${started === 1 ? '' : 's'} started, ${ended} ended`
+
 /**
  * The default rendering: what the turn is doing, in a few lines of plain text. `brief` is the
  * model's note, the current call by its title, how many calls ran and for how long; `plain` adds how
  * the current call ended or how long it has run, how many cells of a fan-out have started and
- * ended, what the loop is doing about its round, a model that has gone silent, and why the turn
- * is wrapping up; `details` shows the call's path or
+ * ended, the last `notes` things that happened in the turn — a retry, an answer sent back, a
+ * limit raised; what the model wrote before a call is the headline's — a model that has gone
+ * silent, and why the turn is wrapping up; `details` shows the call's path or
  * command line. No bound, no count against a total and no spend — the terminal's own layout shows
  * those.
  */
-export function renderLive (live, { level = 'plain', now = Date.now() } = {}) {
+export function renderLive (live, { level = 'plain', now = Date.now(), notes = 5 } = {}) {
   const calls = live.calls.filter(call => !TERMINAL.has(call.name))
   const elapsed = live.startedAt === null ? 0 : now - Date.parse(live.startedAt)
   const header = [
@@ -265,12 +302,14 @@ export function renderLive (live, { level = 'plain', now = Date.now() } = {}) {
   if (live.headline) lines.push(cut(oneLine(live.headline.text), HEADLINE_MAX))
   const current = calls.at(-1)
   if (current) lines.push(`· ${level === 'details' ? current.detail : current.title}${level === 'brief' ? '' : current.done ? ending(current) : running(current, now)}`)
+  const wrapping = !live.wrapping ? null : level === 'brief' ? 'wrapping up' : live.wrapping.asked ? 'wrapping up — asked to' : `wrapping up — reached its ${live.wrapping.dimension} limit`
   if (level !== 'brief') {
-    for (const { precursor, started, ended } of live.cells) lines.push(`${precursor}: ${started} cell${started === 1 ? '' : 's'} started, ${ended} ended`)
-    if (live.notice) lines.push(cut(oneLine(live.notice), HEADLINE_MAX))
+    for (const cells of live.cells) lines.push(cellsLine(cells))
+    const happened = live.notes.filter(note => note.kind === 'note' && note.text !== wrapping)
+    for (const note of happened.slice(-notes)) lines.push(cut(oneLine(note.text), HEADLINE_MAX))
     if (live.stalled) lines.push(`waiting on the model — silent for ${durationText(live.stalled.sinceMs)}`)
   }
-  if (live.wrapping) lines.push(level === 'brief' ? 'wrapping up' : live.wrapping.asked ? 'wrapping up — asked to' : `wrapping up — reached its ${live.wrapping.dimension} limit`)
+  if (wrapping) lines.push(wrapping)
   else if (live.heard) lines.push('heard you')
   return lines
 }
@@ -319,15 +358,16 @@ export function liveView (live, { level = 'plain' } = {}) {
  * `watch` does, and takes its `tick`, `grace` and `signal`.
  */
 export async function * watchLive (ws, { level = 'plain', ...following } = {}) {
-  const running = liveIn(ws)
-  const live = running?.live ?? createLive()
+  const follower = createFollower()
+  const nothing = { text: '', view: null, key: 'null' }
   const shown = () => {
+    const live = follower.live(ws)
+    if (!live) return nothing
     const { text, ...view } = liveView(live, { level })
     return { text, view, key: JSON.stringify(view) }
   }
-  const nothing = { text: '', view: null, key: 'null' }
-  let last = running ? shown() : nothing
-  let seq = running?.seq ?? lastEventSeq(ws)
+  let seq = follower.open(ws) ?? lastEventSeq(ws)
+  let last = shown()
   yield { seq, view: last.view, text: last.text }
   for await (const event of watch(ws, { ...following, after: seq })) {
     seq = event.seq
@@ -335,7 +375,7 @@ export async function * watchLive (ws, { level = 'plain', ...following } = {}) {
       yield { seq }
       continue
     }
-    if (!applyEvent(live, event)) continue
+    if (!follower.take(ws, event).changed) continue
     if (event.event === 'turn_end') {
       const { record } = turnsSince(ws, event.turnNo - 1).ended[0]
       last = nothing

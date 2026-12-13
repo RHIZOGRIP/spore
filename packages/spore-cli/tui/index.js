@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import { CombinedAutocompleteProvider, Input, isKeyRelease, Markdown, matchesKey, ProcessTerminal, ScrollView, SelectList, truncateToWidth, TuiAltScreen, visibleWidth, VStack, wrapTextWithAnsi } from '@earendil-works/pi-tui'
-import { applyEvent, changeText, createLive, curate, durationText, endingLine, endingOf, errorText, extendTurn, flush, grantOf, list, liveIn, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
+import { cellsLine, changeText, createFollower, createLive, curate, durationText, endingLine, endingOf, errorText, extendTurn, flush, grantOf, list, loadMohdelEnvironment, outbox, pause, paused, printable, readInbox, readTurns, RUNNING, send, SERVICE_STATE_DIR, show, sporePaths, stateOf, stop, switchModel, unpause, upstream, watchAll, wrapTurn } from '@rhizogrip/spore'
 import chalk from 'chalk'
 
 import { runningJob, scheduleLine } from '../src/dispatch.js'
@@ -148,7 +148,7 @@ class Conversation {
       if (this.live.stalled) out.push(...lines(`waiting on the model — silent for ${durationText(this.live.stalled.sinceMs)}`, width, dim))
       for (const note of this.live.notes) out.push(...lines(printable(note.text), width, note.kind === 'thought' ? chalk.italic : dim))
       for (const call of this.live.calls) out.push(...(this.renderTool?.(call, { expanded: this.expanded, width }) ?? toolLine(call, { expanded: this.expanded, width })))
-      for (const { precursor, started, ended } of this.live.cells) out.push(...lines(`   ${printable(precursor)}: ${started} cell${started === 1 ? '' : 's'} started, ${ended} ended`, width, dim))
+      for (const cells of this.live.cells) out.push(...lines(`   ${printable(cellsLine(cells))}${cells.usd > 0 ? ` · $${cells.usd.toFixed(4)}` : ''}`, width, dim))
       if (this.live.text.trim()) {
         this.liveAnswer.setText(printable(this.live.text))
         if (this.live.notes.length || this.live.calls.length) out.push('')
@@ -324,6 +324,7 @@ export async function runTui ({ ws, commands = [], renderTool = null, greeting =
 
   const following = new AbortController()
   const state = { ws: null, grant: null, limits: null, shown: null, attention: new Map(), lastSeq: 0, overlay: null, pressed: {} }
+  const follower = createFollower()
   let finish
 
   const notice = (message) => {
@@ -362,10 +363,10 @@ export async function runTui ({ ws, commands = [], renderTool = null, greeting =
     conversation.items = history({ ws: state.ws, turns: readTurns(state.ws), inbox: readInbox(state.ws) })
     conversation.live = null
     state.limits = null
-    const running = liveIn(state.ws)
-    if (running) {
-      state.lastSeq = running.seq
-      conversation.live = running.live
+    const seq = follower.open(state.ws)
+    if (seq !== null) {
+      state.lastSeq = seq
+      conversation.live = follower.live(state.ws)
     }
     conversation.invalidate()
     refresh()
@@ -683,8 +684,8 @@ export async function runTui ({ ws, commands = [], renderTool = null, greeting =
         if (item.event) {
           if (item.event.seq <= state.lastSeq) continue
           state.lastSeq = item.event.seq
-          const live = conversation.live ?? createLive()
-          if (applyEvent(live, item.event)) {
+          const { live, changed } = follower.take(item.ws, item.event)
+          if (changed) {
             conversation.live = live
             tui.requestRender()
           }

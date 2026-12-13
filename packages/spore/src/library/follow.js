@@ -15,7 +15,7 @@ import { existsSync, openSync, readSync, closeSync, statSync } from 'node:fs'
 
 import { ERR_FILE, OUT_FILE, readEvents } from '../core/spore-dir.js'
 import { stateOf, RUNNING } from '../core/state.js'
-import { applyEvent, liveIn, renderLive } from './live.js'
+import { createFollower, renderLive } from './live.js'
 import { printable } from './printable.js'
 
 const TICK_MS = 150
@@ -23,7 +23,7 @@ const STATUS_EVERY_MS = 500
 
 /** The default rendering on one line of a terminal `width` wide, at `details`: the operator's own machine. */
 export function statusLine (live, { width = 80 } = {}) {
-  const line = renderLive(live, { level: 'details', now: Date.now() }).map(part => part.replace(/^· /, '')).join(' · ')
+  const line = renderLive(live, { level: 'details', now: Date.now(), notes: 1 }).map(part => part.replace(/^· /, '')).join(' · ')
   return line.length < width ? line : `${line.slice(0, Math.max(0, width - 2))}…`
 }
 
@@ -93,7 +93,8 @@ export async function follow (ws, { lines = 0, out = process.stdout, err = proce
 
   const shownOn = (to, text) => (to.isTTY === true ? printable(text) : text)
   const showing = status && err.isTTY === true
-  let shown = null
+  const follower = createFollower()
+  let at = null
   let drawn = ''
   let drawnAt = 0
   const clear = () => {
@@ -104,17 +105,16 @@ export async function follow (ws, { lines = 0, out = process.stdout, err = proce
   const draw = () => {
     if (!showing || Date.now() - drawnAt < STATUS_EVERY_MS) return
     drawnAt = Date.now()
-    shown ??= liveIn(ws)
-    if (!shown) return
-    for (const event of readEvents(ws, { after: shown.seq })) {
-      shown.seq = event.seq
-      if (event.event === 'turn_end') {
-        shown = null
+    at ??= follower.open(ws)
+    if (at === null) return
+    for (const event of readEvents(ws, { after: at })) {
+      at = event.seq
+      if (follower.take(ws, event).live === null) {
+        at = null
         return clear()
       }
-      applyEvent(shown.live, event)
     }
-    const line = statusLine(shown.live, { width: err.columns })
+    const line = statusLine(follower.live(ws), { width: err.columns })
     if (line === drawn) return
     err.write(`\r\x1b[K${line}`)
     drawn = line

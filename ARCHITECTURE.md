@@ -2629,8 +2629,8 @@ summaries), else the text it wrote before its latest call. Raw reasoning is neve
 few plain lines: `working…` with how many calls ran and, once a minute has passed, for how long; the
 headline, one line cut short; the call running now by its title; and why the turn is wrapping up.
 `plain` adds how that call ended — slow, an exit code, failed — or, past a minute, how long it has
-run; what the loop is doing about its round, a retry or an answer sent back; and a model that has
-gone silent. `details` shows the call's detail, the path or the command; `brief` drops all `plain`
+run; the last few things that happened in the turn, a retry, an answer sent back, a limit raised
+(`spore send`, one line, keeps to the latest); and a model that has gone silent. `details` shows the call's detail, the path or the command; `brief` drops all `plain`
 adds and which limit was reached, and `liveView` at `brief` is that rendering as data and no more.
 It never shows a bound, a
 count against a total or spend: a bound reads as a promise, and a count as progress the work may not
@@ -2650,7 +2650,9 @@ count its runner already keeps: every model call a cell makes names its precurso
 a cell says when its turn is over (`POST /spore/ended` on the model socket, from the cell's worker,
 however it ended). While a call runs, the root agent asks the runner at each heartbeat and writes
 a `cells` event when the counts change, so the turn shows `summarize: 12 cells started, 9 ended`
-under the call that fans out. Started is a cell that has called a model or ended; a cell killed
+under the call that fans out. The event carries what those cells have spent beside the counts
+(`usd`), which the view hands on as data and the default rendering, showing no spend, leaves out.
+Started is a cell that has called a model or ended; a cell killed
 before its worker could say so stays started. There is no total: how wide a fan-out will be is its
 program's to know, and a count against a total is what the rendering never shows.
 
@@ -2659,6 +2661,12 @@ times it, and `turn_end` leaves the value as new, so a follower that only ever a
 right when a runner carries straight on — it need not know where one turn stops, and cannot fold a
 turn's first events into the one before. A turn that failed before its agent started has a
 `turn_end` and no `turn_start`.
+
+**One follower holds that value for every surface** (`createFollower`): it starts a view from where
+a running turn stands, folds each event it is handed, and lets the view go when its turn ends or
+an event of another turn arrives. The relay, `spore send`, the terminal and `watchLive` each read
+events their own way — many spores from saved cursors, one spore on a tick — and none decides
+when a view starts or is over.
 
 Where it is shown, all from `liveIn(ws)` — the running turn folded from its events since the last
 turn ended, timed from the turn's own start, which a runner carrying on into a second turn does not

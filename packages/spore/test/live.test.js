@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { annotateTurn, applyEvent, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from '../src/library/live.js'
+import { annotateTurn, applyEvent, createFollower, createLive, liveIn, liveOf, liveView, renderLive, watchLive } from '../src/library/live.js'
 import { describeCall } from '../src/core/call-table.js'
 import { acquireLock, appendEvents, appendTurn, readEvents, releaseLock } from '../src/core/spore-dir.js'
 import { native } from '../src/native.js'
@@ -121,13 +121,13 @@ describe('the default rendering of a running turn', () => {
     const wrapped = [start('read', { path: 'a' }), { event: 'wrap', dimension: 'cost' }]
     expect(shown(wrapped).at(-1)).toBe('wrapping up — reached its cost limit')
     expect(shown(wrapped, { level: 'brief' }).at(-1)).toBe('wrapping up')
-    expect(shown([...wrapped, { event: 'unwrap', dimension: 'cost', soft: 2, hard: 3 }]).at(-1)).toBe('· reading a file')
+    expect(shown([...wrapped, { event: 'unwrap', dimension: 'cost', soft: 2, hard: 3 }]).slice(-2)).toEqual(['wrapping up — reached its cost limit', 'its cost limit was raised — carrying on'])
   })
 
   it('says a message was heard until the turn makes its next call', () => {
     const heard = [start('read', { path: 'a' }, 'a'), { event: 'interject', round: 2 }]
     expect(shown(heard).at(-1)).toBe('heard you')
-    expect(shown([...heard, start('read', { path: 'b' }, 'b')]).at(-1)).toBe('· reading a file')
+    expect(shown([...heard, start('read', { path: 'b' }, 'b')]).slice(-2)).toEqual(['· reading a file', 'a message arrived mid-turn'])
   })
 })
 
@@ -166,7 +166,10 @@ describe('a running turn as data', () => {
     const retried = [{ event: 'round', index: 0 }, { event: 'recovery', action: 'retry', reason: 'RETRYABLE_ERROR', attempt: 1, delay: 1000 }]
     expect(renderLive(liveOf(retried, { startedAt: STARTED }), { now: at(0) })).toContain('the model call failed — trying again')
     expect(renderLive(liveOf(retried, { startedAt: STARTED }), { now: at(0), level: 'brief' })).toEqual(['working…'])
-    expect(renderLive(liveOf([...retried, { event: 'round', index: 1 }], { startedAt: STARTED }), { now: at(0) })).toEqual(['working…'])
+    const later = liveOf([...retried, { event: 'round', index: 1 }, ...Array.from({ length: 5 }, () => ({ event: 'compaction' }))], { startedAt: STARTED })
+    expect(renderLive(liveOf([...retried, { event: 'round', index: 1 }], { startedAt: STARTED }), { now: at(0) })).toEqual(['working…', 'the model call failed — trying again'])
+    expect(renderLive(later, { now: at(0) })).toEqual(['working…', ...Array(5).fill('earlier turns summarized')])
+    expect(renderLive(later, { now: at(0), notes: 1 })).toEqual(['working…', 'earlier turns summarized'])
 
     const silent = [{ event: 'round', index: 0 }, { event: 'mohdel_idle', sinceMs: 45_000 }]
     expect(renderLive(liveOf(silent, { startedAt: STARTED }), { now: at(0) })).toContain('waiting on the model — silent for 45s')
@@ -174,10 +177,10 @@ describe('a running turn as data', () => {
   })
 
   it('says how many cells of a fan-out have started and ended, until the round is over — and nothing of it to a brief conversation', () => {
-    const fanned = [{ event: 'round', index: 0 }, start('wsexec', { command: 'node fanout.js' }, 'a'), { event: 'cells', cells: [{ precursor: 'summarize', started: 12, ended: 9 }, { precursor: 'check', started: 1, ended: 0 }] }]
+    const fanned = [{ event: 'round', index: 0 }, start('wsexec', { command: 'node fanout.js' }, 'a'), { event: 'cells', cells: [{ precursor: 'summarize', started: 12, ended: 9, usd: 0.4215 }, { precursor: 'check', started: 1, ended: 0, usd: 0 }] }]
     expect(renderLive(liveOf(fanned, { startedAt: STARTED }), { now: at(0) })).toEqual(expect.arrayContaining(['summarize: 12 cells started, 9 ended', 'check: 1 cell started, 0 ended']))
     expect(renderLive(liveOf(fanned, { startedAt: STARTED }), { now: at(0), level: 'brief' }).join('\n')).not.toMatch(/started/)
-    expect(view(fanned).cells).toEqual([{ precursor: 'summarize', started: 12, ended: 9 }, { precursor: 'check', started: 1, ended: 0 }])
+    expect(view(fanned).cells).toEqual([{ precursor: 'summarize', started: 12, ended: 9, usd: 0.4215 }, { precursor: 'check', started: 1, ended: 0, usd: 0 }])
     expect(view(fanned, { level: 'brief' }).cells).toEqual([])
     expect(liveOf([...fanned, { event: 'round', index: 1 }], { startedAt: STARTED }).cells).toEqual([])
   })
@@ -248,6 +251,34 @@ describe('the turn a spore is running', () => {
     const running = liveIn(WS)
     expect(running.live).toMatchObject({ rounds: 1, complete: null })
     expect(running.seq).toBe(readEvents(WS).at(-1).seq)
+  })
+
+  it('is followed from where it stands, its view over when it ends or when an event of another turn arrives', () => {
+    const follower = createFollower({ startedAt: () => STARTED })
+    expect(follower.open(WS)).toBe(null)
+    expect(follower.live(WS)).toBe(null)
+
+    acquireLock(WS)
+    event({ event: 'round', index: 0 })
+    event(start('read', { path: 'a' }, 'a'))
+    expect(follower.open(WS)).toBe(readEvents(WS).at(-1).seq)
+    const first = follower.live(WS)
+    expect(first.calls).toHaveLength(1)
+
+    expect(follower.take(WS, { event: 'heartbeat', turnId: 't1' })).toEqual({ live: first, changed: false })
+    expect(follower.take(WS, { ...end('a'), turnId: 't1' })).toEqual({ live: first, changed: true })
+    const next = follower.take(WS, { event: 'round', index: 0, turnId: 't2' })
+    expect(next.live).not.toBe(first)
+    expect(next.live).toMatchObject({ startedAt: STARTED, rounds: 1, calls: [] })
+
+    follower.close(WS, 't1')
+    expect(follower.live(WS)).toBe(next.live)
+    expect(follower.take(WS, { event: 'turn_end', turnId: 't2' })).toEqual({ live: null, changed: true })
+    expect(follower.live(WS)).toBe(null)
+
+    follower.take(WS, { event: 'round', index: 0, turnId: 't3' })
+    follower.close(WS, 't3')
+    expect(follower.live(WS)).toBe(null)
   })
 
   it('is followed as data: where it stands first, then each change, the answer by what was added, and how it ended', async () => {

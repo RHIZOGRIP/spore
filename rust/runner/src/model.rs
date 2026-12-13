@@ -510,18 +510,18 @@ impl Model {
         )
     }
 
-    /// The cells of each precursor that have called a model or said they ended, and how many
-    /// of them ended: what the tree's root shows of a fan-out while it runs.
+    /// The cells of each precursor that have called a model or said they ended, how many of
+    /// them ended and what they have spent: what the tree's root shows of a fan-out while it runs.
     fn cells(&self) -> Value {
         let ledger = self.ledger.lock().expect("ledger");
         let cells: serde_json::Map<String, Value> = ledger
             .by_precursor
             .iter()
-            .map(|(name, (_, _, started))| {
+            .map(|(name, (spend, _, started))| {
                 let ended = ledger.ended.get(name).map_or(0, BTreeSet::len);
                 (
                     name.clone(),
-                    json!({ "started": started.len(), "ended": ended }),
+                    json!({ "started": started.len(), "ended": ended, "usd": spend }),
                 )
             })
             .collect();
@@ -947,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_the_cells_of_a_precursor_that_started_and_those_that_said_they_ended() {
+    fn counts_the_cells_of_a_precursor_that_started_those_that_said_they_ended_and_their_spend() {
         let m = model();
         let cell = |cell: &str| Caller::Precursor {
             name: "summarize".into(),
@@ -957,7 +957,7 @@ mod tests {
         m.count(0.1, true, &cell("b"));
         assert_eq!(
             m.cells(),
-            json!({ "summarize": { "started": 2, "ended": 0 } })
+            json!({ "summarize": { "started": 2, "ended": 0, "usd": 0.2 } })
         );
         m.ended(&cell("a"));
         m.ended(&cell("a"));
@@ -965,7 +965,7 @@ mod tests {
         m.ended(&Caller::Own);
         assert_eq!(
             m.cells(),
-            json!({ "summarize": { "started": 3, "ended": 2 } })
+            json!({ "summarize": { "started": 3, "ended": 2, "usd": 0.2 } })
         );
     }
 

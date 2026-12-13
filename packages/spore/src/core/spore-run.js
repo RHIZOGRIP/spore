@@ -258,13 +258,13 @@ export async function runSpore ({
   let historySent = null
   if (carried !== null) events.on('usage', ({ input, cacheRead, cacheWrite }) => { historySent ??= input + cacheRead + cacheWrite })
   // A fan-out runs inside one call, which says nothing until it ends: each heartbeat of a call,
-  // the runner is asked how many cells of each precursor have started and ended.
+  // the runner is asked how many cells of each precursor have started and ended, and their spend.
   if (mo.spend) {
     let told = '[]'
     events.on('heartbeat', ({ phase }) => {
       if (phase !== 'tool') return
       mo.spend().then(({ cells }) => {
-        const now = Object.entries(cells).map(([precursor, { started, ended }]) => ({ precursor, started, ended }))
+        const now = Object.entries(cells).map(([precursor, { started, ended, usd }]) => ({ precursor, started, ended, usd: Math.round(usd * 1e6) / 1e6 }))
         if (JSON.stringify(now) === told) return
         told = JSON.stringify(now)
         events.emit('cells', { cells: now })
