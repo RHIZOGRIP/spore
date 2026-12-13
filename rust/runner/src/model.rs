@@ -71,6 +71,7 @@ struct Ledger {
     cut: u64,
     by_precursor: BTreeMap<String, (f64, u64, BTreeSet<String>)>,
     ended: BTreeMap<String, BTreeSet<String>>,
+    told: Vec<Value>,
 }
 
 /// Who a call says made it: the root agent, a cell of a named precursor, or nobody — a program
@@ -528,15 +529,76 @@ impl Model {
         Value::Object(cells)
     }
 
-    /// A cell saying its turn is over, however it ended. One that never called a model is
-    /// counted as started here, so none ends that did not start.
-    fn ended(&self, caller: &Caller) -> Response<Body> {
+    /// A cell saying where it is as its turn starts: counted as started, and kept for the root
+    /// to tell as `cell_start`.
+    fn started(&self, caller: &Caller, said: &Value) -> Response<Body> {
+        let Caller::Precursor {
+            name,
+            cell: Some(cell),
+        } = caller
+        else {
+            return json_response(StatusCode::OK, &json!({}));
+        };
+        let Some(ws) = said["ws"].as_str() else {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "no cell directory named",
+                "POST /spore/started takes { ws }",
+                "PROTOCOL_INVALID_REQUEST",
+                false,
+            );
+        };
+        let mut ledger = self.ledger.lock().expect("ledger");
+        ledger
+            .by_precursor
+            .entry(name.clone())
+            .or_default()
+            .2
+            .insert(cell.clone());
+        ledger
+            .told
+            .push(json!({ "event": "cell_start", "precursor": name, "ws": ws }));
+        json_response(StatusCode::OK, &json!({}))
+    }
+
+    /// What the cells of this turn said of their starts and ends, in the order they said it,
+    /// from `after` on: what the root writes to its log, one event each.
+    fn told(&self, after: usize) -> Response<Body> {
+        let ledger = self.ledger.lock().expect("ledger");
+        let from = after.min(ledger.told.len());
+        json_response(
+            StatusCode::OK,
+            &json!({ "events": ledger.told[from..], "next": ledger.told.len() }),
+        )
+    }
+
+    /// A cell saying its turn is over, however it ended, and how: kept for the root to tell as
+    /// `cell_end`. One that never called a model is counted as started here, so none ends that
+    /// did not start.
+    fn ended(&self, caller: &Caller, said: &Value) -> Response<Body> {
         if let Caller::Precursor {
             name,
             cell: Some(cell),
         } = caller
         {
+            let Some(ws) = said["ws"].as_str() else {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    "no cell directory named",
+                    "POST /spore/ended takes { ws, stopReason, answered, usd }",
+                    "PROTOCOL_INVALID_REQUEST",
+                    false,
+                );
+            };
             let mut ledger = self.ledger.lock().expect("ledger");
+            ledger.told.push(json!({
+                "event": "cell_end",
+                "precursor": name,
+                "ws": ws,
+                "stopReason": said["stopReason"],
+                "answered": said["answered"],
+                "usd": said["usd"],
+            }));
             ledger
                 .by_precursor
                 .entry(name.clone())
@@ -920,6 +982,21 @@ pub fn serve(model: Arc<Model>, path: &Path) -> std::io::Result<crate::broker::S
     crate::broker::serve(path, key, move |req| route(model.clone(), req))
 }
 
+async fn said(req: Request<Incoming>) -> Value {
+    match req.into_body().collect().await {
+        Ok(body) => serde_json::from_slice(&body.to_bytes()).unwrap_or(Value::Null),
+        Err(_) => Value::Null,
+    }
+}
+
+fn after(req: &Request<Incoming>) -> usize {
+    req.uri()
+        .query()
+        .and_then(|query| query.strip_prefix("after="))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
 async fn route(model: Arc<Model>, req: Request<Incoming>) -> Response<Body> {
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
     match (&method, path.as_str()) {
@@ -927,7 +1004,15 @@ async fn route(model: Arc<Model>, req: Request<Incoming>) -> Response<Body> {
         (&Method::POST, "/v1/embed") => model.embed(req).await,
         (&Method::POST, "/spore/info") => model.info(req).await,
         (&Method::GET, "/spore/spend") => model.spend(),
-        (&Method::POST, "/spore/ended") => model.ended(&caller(&req)),
+        (&Method::GET, "/spore/cells") => model.told(after(&req)),
+        (&Method::POST, "/spore/started") => {
+            let caller = caller(&req);
+            model.started(&caller, &said(req).await)
+        }
+        (&Method::POST, "/spore/ended") => {
+            let caller = caller(&req);
+            model.ended(&caller, &said(req).await)
+        }
         _ => not_found_response(&method, &path),
     }
 }
@@ -946,6 +1031,44 @@ mod tests {
         )
     }
 
+    #[tokio::test]
+    async fn keeps_what_each_cell_said_of_its_start_and_end_for_the_root_to_read_on() {
+        let m = model();
+        let cell = Caller::Precursor {
+            name: "summarize".into(),
+            cell: Some("a".into()),
+        };
+        let read = |response: Response<Body>| async move {
+            serde_json::from_slice::<Value>(
+                &response.into_body().collect().await.unwrap().to_bytes(),
+            )
+            .unwrap()
+        };
+        m.started(&cell, &json!({ "ws": "data/parts/a" }));
+        assert_eq!(
+            m.cells(),
+            json!({ "summarize": { "started": 1, "ended": 0, "usd": 0.0 } })
+        );
+        m.ended(
+            &cell,
+            &json!({ "ws": "data/parts/a", "stopReason": "soft:wall", "answered": true, "usd": 0.02 }),
+        );
+        let start =
+            json!({ "event": "cell_start", "precursor": "summarize", "ws": "data/parts/a" });
+        let end = json!({ "event": "cell_end", "precursor": "summarize", "ws": "data/parts/a", "stopReason": "soft:wall", "answered": true, "usd": 0.02 });
+        assert_eq!(
+            read(m.told(0)).await,
+            json!({ "events": [start, end], "next": 2 })
+        );
+        assert_eq!(read(m.told(1)).await, json!({ "events": [end], "next": 2 }));
+        assert_eq!(read(m.told(9)).await, json!({ "events": [], "next": 2 }));
+        assert_eq!(
+            m.started(&cell, &json!({})).status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(m.ended(&cell, &json!({})).status(), StatusCode::BAD_REQUEST);
+    }
+
     #[test]
     fn counts_the_cells_of_a_precursor_that_started_those_that_said_they_ended_and_their_spend() {
         let m = model();
@@ -959,10 +1082,12 @@ mod tests {
             m.cells(),
             json!({ "summarize": { "started": 2, "ended": 0, "usd": 0.2 } })
         );
-        m.ended(&cell("a"));
-        m.ended(&cell("a"));
-        m.ended(&cell("c"));
-        m.ended(&Caller::Own);
+        let how =
+            json!({ "ws": "data/parts/a", "stopReason": "answer", "answered": true, "usd": 0.1 });
+        m.ended(&cell("a"), &how);
+        m.ended(&cell("a"), &how);
+        m.ended(&cell("c"), &how);
+        m.ended(&Caller::Own, &how);
         assert_eq!(
             m.cells(),
             json!({ "summarize": { "started": 3, "ended": 2, "usd": 0.2 } })

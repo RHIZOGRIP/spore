@@ -123,6 +123,10 @@ describe('a fan-out that finishes', () => {
     expect(readFileSync(resolve(root, 'parts/a/data/out.txt'), 'utf8')).toBe('PART A')
     // Every cell spent through the one broker, and the report adds up to what it saw.
     expect(r.report.cost).toBeCloseTo(broker.ledger.children, 5)
+    // Each cell told the broker where it is as it started, and how it ended.
+    const told = (event) => broker.told.filter(said => said.event === event).sort((a, b) => a.ws.localeCompare(b.ws))
+    expect(told('cell_start')).toEqual(['a', 'b', 'c'].map(name => ({ event: 'cell_start', ws: `parts/${name}` })))
+    expect(told('cell_end')).toEqual(['a', 'b', 'c'].map(name => ({ event: 'cell_end', ws: `parts/${name}`, stopReason: 'answer', answered: true, usd: expect.any(Number) })))
     // A line on stderr as each part ends, so a fan-out run by exec never looks idle.
     expect(r.stderr.match(/^fanout: \S+ answered — \d of 3 ended, \d running$/gm)).toHaveLength(3)
   })

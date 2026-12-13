@@ -37,7 +37,7 @@ export const SCHEMA = EVENT_SCHEMA
  */
 const CARRIED = [
   'turn_start', 'round', 'tool_start', 'tool_end', 'tool_block', 'wrap', 'unwrap', 'interject', 'inbox_read',
-  'heartbeat', 'cells', 'mohdel_idle', 'stream', 'usage', 'complete', 'deliverables', 'recall', 'compaction_started', 'compaction', 'compaction_failed',
+  'heartbeat', 'cells', 'cell_start', 'cell_end', 'mohdel_idle', 'stream', 'usage', 'complete', 'deliverables', 'recall', 'compaction_started', 'compaction', 'compaction_failed',
   'estimate_drift', 'empty_completion', 'recovery', 'schedule_refused', 'answer_check', 'inconsistent_reply'
 ]
 

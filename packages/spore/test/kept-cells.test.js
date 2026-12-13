@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 import { takeSlot } from '../src/core/admission.js'
 import { CONFIG_FILE } from '../src/library/config.js'
-import { CELLS_DIR, enqueue, readLock, readTurns } from '../src/core/spore-dir.js'
+import { CELLS_DIR, enqueue, readEvents, readLock, readTurns } from '../src/core/spore-dir.js'
 import { stop } from '../src/core/state.js'
 import { outsideRoot, outsideWorkspace } from './fixtures/outside-ws.js'
 
@@ -141,6 +141,11 @@ describe('a cell spawned with --keep', () => {
     const cell = JSON.parse(read(`${CELLS_DIR}/cache-bug/cell.json`))
     expect(cell).toMatchObject({ path: 'data/cache-bug', precursor: 'summarize' })
     expect(new Date(cell.madeAt).getTime()).toBeGreaterThan(0)
+    const said = readEvents(ws).filter(({ event }) => event === 'cell_start' || event === 'cell_end')
+    expect(said).toMatchObject([
+      { event: 'cell_start', precursor: 'summarize', ws: 'data/cache-bug' },
+      { event: 'cell_end', precursor: 'summarize', ws: 'data/cache-bug', stopReason: 'answer', answered: true, usd: expect.any(Number) }
+    ])
   })
 
   it('has an entry its spore reads and cannot change or remove', { timeout: 60000 }, async () => {

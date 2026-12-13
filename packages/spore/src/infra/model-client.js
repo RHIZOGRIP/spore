@@ -64,9 +64,15 @@ export async function createModelClient ({ socketPath, modelIds, key, tracksTree
     : precursor ? { [CALLER_HEADER]: `${PRECURSOR_CALLER}${precursor}`, [CELL_HEADER]: identifier } : {}
 
   return {
-    ...(tracksTree ? { ledger, spend: settle } : {}),
-    // A cell says its turn is over, so its root can show how many of a fan-out have ended.
-    ...(precursor ? { ended: () => request(socketPath, { key, method: 'POST', path: '/spore/ended', what: 'model socket', headers: named }) } : {}),
+    ...(tracksTree ? { ledger, spend: settle, told: (after) => ask(socketPath, key, 'GET', `/spore/cells?after=${after}`) } : {}),
+    // A cell says where it is when its turn starts and how it ended when it is over, so its root
+    // can count a fan-out and tell each cell's start and end.
+    ...(precursor
+      ? {
+          started: (said) => request(socketPath, { key, method: 'POST', path: '/spore/started', what: 'model socket', headers: named, body: said }),
+          ended: (said) => request(socketPath, { key, method: 'POST', path: '/spore/ended', what: 'model socket', headers: named, body: said })
+        }
+      : {}),
     use (modelId) {
       return {
         id: modelId,

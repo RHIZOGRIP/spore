@@ -47,6 +47,7 @@ export function createModelServer ({ mo, socketPath, limit, key }) {
   // `children` as the old broker named it: everything the socket has served.
   const ledger = { children: 0, rounds: 0, own: 0, ownRounds: 0 }
   const envelopes = []
+  const told = []
 
   const answer = async (req, res) => {
     if (limit !== undefined && ledger.children >= limit) {
@@ -105,7 +106,10 @@ export function createModelServer ({ mo, socketPath, limit, key }) {
       return json(res, 200, mo.use(model).info?.() ?? null)
     }
     if (req.method === 'GET' && req.url === '/spore/spend') return json(res, 200, { spend: ledger.children, rounds: ledger.rounds, own: ledger.own, ownRounds: ledger.ownRounds, cells: {} })
-    if (req.method === 'POST' && req.url === '/spore/ended') return json(res, 200, {})
+    if (req.method === 'POST' && (req.url === '/spore/started' || req.url === '/spore/ended')) {
+      told.push({ event: req.url === '/spore/started' ? 'cell_start' : 'cell_end', ...await readBody(req) })
+      return json(res, 200, {})
+    }
     json(res, 404, { message: 'unknown route', type: 'PROTOCOL_NOT_FOUND', severity: 'error', retryable: false })
   })
 
@@ -113,6 +117,7 @@ export function createModelServer ({ mo, socketPath, limit, key }) {
     socketPath,
     ledger,
     envelopes,
+    told,
     listen: () => new Promise(resolve => server.listen(socketPath, resolve)),
     close: () => new Promise(resolve => {
       server.closeAllConnections()

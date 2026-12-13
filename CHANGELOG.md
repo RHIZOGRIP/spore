@@ -25,6 +25,10 @@ All notable changes to this project are documented here. Format follows
   wall or is asked to wrap, it starts no further part, lets the running cells end under their own
   limits, and reports the rest as `neverStarted` with `wrapped: true`. Before, it ran on until the
   turn's hard wall killed the call and every cell in it.
+- **Each cell's start and end is in its root's log.** A turn writes `cell_start` (`precursor`,
+  `ws`) and `cell_end` (the same, with `stopReason`, `answered` and `usd`) for every cell it
+  spawns, so a surface following over HTTP can say which part of a fan-out answered and which did
+  not. A cell's own calls and text stay in its workspace.
 - **An ending says whether continue carries it on.** `endingOf` answers `unfinished`, true for a
   turn that ended at a limit, was stopped or failed, so a surface shows its Continue control from
   it and keeps no list of its own.

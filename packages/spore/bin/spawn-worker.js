@@ -58,6 +58,7 @@ const report = (frame) => {
 // Written before anything else runs: this file is what says the workspace is spent,
 // and it has to say so from the moment a cell starts rather than when it finishes.
 writeFrame({ precursor: plan.precursor.name, ws: where, startedAt: new Date(started).toISOString(), running: true })
+await mo.started({ ws: where }).catch(err => console.error(`spawn: its root was not told the cell started — ${err.message}`))
 
 // A stop is the turn's abort, as it is for the root: the cell kills its tools' process
 // groups, writes its record and frame, and only then exits. Node's default would exit at
@@ -124,6 +125,7 @@ try {
       kept: plan.kept
     }).path
 
+  const cost = Math.round((result.usage?.cost || 0) * 1000000) / 1000000
   report({
     precursor: plan.precursor.name,
     ws: where,
@@ -137,10 +139,10 @@ try {
     stopReason: result.stopReason || null,
     continuation,
     rounds: result.rounds || 0,
-    cost: Math.round((result.usage?.cost || 0) * 1000000) / 1000000,
+    cost,
     elapsedMs: Date.now() - started
   })
-  await mo.ended().catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
+  await mo.ended({ ws: where, stopReason: result.stopReason || null, answered, usd: cost }).catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
   await shutdownOtel()
   process.exit(answered ? 0 : 1)
 } catch (err) {
@@ -149,7 +151,7 @@ try {
     ? err
     : new SporeError('the cell could not finish', { type: 'SPAWN_WORKER_FAILED', detail: err?.message })
   report({ precursor: plan.precursor.name, ws: where, answer: null, error: failure.toJSON() })
-  await mo.ended().catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
+  await mo.ended({ ws: where, stopReason: null, answered: false, usd: 0 }).catch(err => console.error(`spawn: its root was not told the cell ended — ${err.message}`))
   await shutdownOtel()
   process.exit(1)
 }

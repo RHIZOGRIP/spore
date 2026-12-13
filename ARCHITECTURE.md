@@ -2644,7 +2644,7 @@ so it reaches every surface as the turn's own events do, and goes with the turn:
 it, `null` takes it away, and the next turn starts without. Spore shows it under the header and
 never reads it; what it says, and when it changes, is the embedder's.
 
-**A fan-out is counted, not followed.** A cell's events are its own workspace's, and fifty cells'
+**A fan-out is counted, and each cell's start and end told, not followed.** A cell's events are its own workspace's, and fifty cells'
 streams in their root's log would be fifty turns told as one. What the root's log carries is the
 count its runner already keeps: every model call a cell makes names its precursor and the cell, and
 a cell says when its turn is over (`POST /spore/ended` on the model socket, from the cell's worker,
@@ -2652,9 +2652,19 @@ however it ended). While a call runs, the root agent asks the runner at each hea
 a `cells` event when the counts change, so the turn shows `summarize: 12 cells started, 9 ended`
 under the call that fans out. The event carries what those cells have spent beside the counts
 (`usd`), which the view hands on as data and the default rendering, showing no spend, leaves out.
-Started is a cell that has called a model or ended; a cell killed
-before its worker could say so stays started. There is no total: how wide a fan-out will be is its
+Started is a cell that has said so, called a model or ended; a cell killed
+before its worker could say it ended stays started. There is no total: how wide a fan-out will be is its
 program's to know, and a count against a total is what the rendering never shows.
+
+**Each cell's start and end is one event in its root's log.** A surface that follows over HTTP
+reads the root's log and no cell's, so which part answered and which stopped at a limit has to be
+there. A cell's worker tells the runner where it is as it starts (`POST /spore/started`) and how
+it ended as it ends (`POST /spore/ended`: the stop reason, whether it left an answer, what it
+spent); the runner keeps what was said in order, and the root agent reads on from where it left
+off (`GET /spore/cells?after=`) at each heartbeat of a call, when a call ends and before its turn
+does, writing a `cell_start` or `cell_end` for each. That is two events a cell, whatever the cell
+did; its calls and its text stay in its own workspace, which `ws` names. The default rendering
+shows none of it.
 
 **The value follows a runner from one turn into the next.** A turn opens with `turn_start`, which
 times it, and `turn_end` leaves the value as new, so a follower that only ever applies events is

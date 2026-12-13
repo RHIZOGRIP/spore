@@ -271,6 +271,22 @@ export async function runSpore ({
       }).catch(err => logger.warn({ err: err.message }, '[spore] cannot read how many cells have started'))
     })
   }
+  // Each cell says where it is as it starts and how it ended; the runner keeps what they said
+  // and the root writes it down, one event each, while a call runs and when it is over.
+  let cellsTold = 0
+  let telling = Promise.resolve()
+  const tellCells = () => {
+    telling = telling.then(async () => {
+      const { events: said, next } = await mo.told(cellsTold)
+      cellsTold = next
+      for (const { event, ...what } of said) events.emit(event, what)
+    }).catch(err => logger.warn({ err: err.message }, '[spore] cannot read what the cells said of their starts and ends'))
+    return telling
+  }
+  if (mo.told) {
+    events.on('heartbeat', ({ phase }) => { if (phase === 'tool') tellCells() })
+    events.on('tool_end', () => { tellCells() })
+  }
   events.emit('turn_start', { startedAt: turnStartedAt })
   events.emit('inbox_read', { inboxTo: inboxAt })
   let { fns, defs, run } = makeTools(WS, maxOutput, trail, {
@@ -475,6 +491,7 @@ export async function runSpore ({
     // to infer it from structures that exist for other reasons.
     // A child that finished after our last response is invisible in a ledger that
     // only refreshes on one. Ask once, here, before the turn is written down.
+    if (mo.told) await tellCells()
     if (mo.spend) await mo.spend().catch(err => logger.warn({ err: err.message }, '[spore] cannot read what the cells spent; the runner settles the record from its own ledger'))
     if (result.stopReason === 'cancelled' && wallHit) result.stopReason = 'hard:wall'
 

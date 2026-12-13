@@ -703,6 +703,8 @@ embedder, from outside the turn. `turn_end` is written by the supervisor.
 | `tool_block` | `name`, `reason` |
 | `heartbeat` | `phase` (`answer` or `tool`), `elapsedMs`, `tool` |
 | `cells` | `cells`, each `{ precursor, started, ended, usd }`: how many cells of each precursor have started, how many have ended and what they have spent so far, as the turn's runner counts them; written while a call runs, when any of it changes |
+| `cell_start` | `precursor`, `ws`: a cell of that precursor started in that directory, a path from where it was spawned, which is the spore's workspace unless the command changed directory. Written by the root while the call that spawned it runs or once it is over, so its `at` is when the root heard, up to a heartbeat late |
+| `cell_end` | `precursor`, `ws`, `stopReason`, `answered`, `usd`: that cell's turn is over, how it ended, whether it left an answer (a wrapped answer its precursor discards is none) and what it spent. A cell killed before its worker could say so has no `cell_end` |
 | `mohdel_idle` | `sinceMs`: the provider has said nothing for that long in a model call, reported every 30 s while it stays silent |
 | `usage` | one model call of the loop's own: `model`, `input`, `output`, `thinking`, `cacheWrite`, `cacheRead`, `cost` (as the provider priced it, unsettled), `elapsedMs`, `maxInterFrameMs` (the provider's longest silence in the call), `idleEventCount` and `idleMaxMs` (its `mohdel_idle` reports) |
 | `wrap` | `dimension`, the spend at that point, and for a stall `tool` and `because` |
