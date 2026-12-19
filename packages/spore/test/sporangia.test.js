@@ -120,6 +120,7 @@ describe('making a spore from a sporangium', () => {
     expect(definition.sources).toEqual([])
     const hook = join(ws, 'data', 'prepare-commit-msg')
     expect(readFileSync(hook, 'utf8')).toMatch(/--attach "\$dir\/staged\.diff"/)
+    expect(readFileSync(hook, 'utf8')).toMatch(/git diff --cached --stat/)
     expect(statSync(hook).mode & 0o111).not.toBe(0)
   })
 

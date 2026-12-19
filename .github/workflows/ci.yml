@@ -39,7 +39,8 @@ jobs:
       - name: Install the programs plugins need of the machine
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qpdf poppler-utils ffmpeg openssh-client
+          sudo apt-get install --yes --no-install-recommends qpdf poppler-utils ffmpeg openssh-client ripgrep fd-find jq tree file
+          sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
 
       # Dependencies' install scripts stay off; the build is spore's own.
       - run: npm ci --ignore-scripts

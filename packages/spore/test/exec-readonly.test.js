@@ -115,7 +115,7 @@ describe('exec is read-only', () => {
     const long = JSON.parse(await exec({ command: 'head -c 5000 /dev/zero | tr "\\0" x' }))
     expect(long.files.out.bytes).toBe(5000)
     expect(long.files.out.content).toBeUndefined()
-    expect(long.files.out.withheld).toBe('not shown, over 4096 bytes: nothing of this file is in the conversation. Read it in parts, or run a program over it that prints less.')
+    expect(long.files.out.withheld).toBe('not shown, over 4096 bytes: nothing of this file is in the conversation. To see it, call read with this path alone, which returns the whole text when it fits. Without read, run a program over it that prints less.')
     const binary = JSON.parse(await exec({ command: "printf 'a\\000b'" }))
     expect(binary.files.out.bytes).toBe(3)
     expect(binary.files.out.content).toBeUndefined()
@@ -133,7 +133,7 @@ describe('exec is read-only', () => {
       const over = JSON.parse(await run({ command: 'head -c "$((SPORE_INLINE_BYTES + 1))" /dev/zero | tr "\\0" x' }))
       expect(over.files.out.bytes).toBe(4097)
       expect(over.files.out.content).toBeUndefined()
-      expect(over.files.out.withheld).toBe('not shown, over 4096 bytes: nothing of this file is in the conversation. Read it in parts, or run a program over it that prints less.')
+      expect(over.files.out.withheld).toBe('not shown, over 4096 bytes: nothing of this file is in the conversation. To see it, call read with this path alone, which returns the whole text when it fits. Without read, run a program over it that prints less.')
     }
   })
 })

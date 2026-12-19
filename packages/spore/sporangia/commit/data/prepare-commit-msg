@@ -12,9 +12,16 @@ git diff --cached > "$dir/staged.diff"
 
 repo=$(basename "$(git rev-parse --show-toplevel)")
 recent=$(git log -10 --format='- %s' 2>/dev/null)
+files=$(git diff --cached --stat=120,100 --stat-count=100)
+
+# A change drafted twice is answered from the conversation, its diff unread: start it over each time.
+spore flush "${SPORE_COMMIT:-commit}" > /dev/null
 
 msg=$(spore send "${SPORE_COMMIT:-commit}" --attach "$dir/staged.diff" "Repository $repo. Its recent subjects:
 $recent
+
+The files it touches:
+$files
 
 The staged diff is attached.") || {
   echo "spore: no commit message drafted (exit $?) — write it yourself" >&2

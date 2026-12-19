@@ -643,6 +643,7 @@ The plugins in this repository are the examples:
 | `plugins/sluice` | `contain`: each spore shown only its own socket of a directory of them |
 | `plugins/documents`, `plugins/images` | `modules`, with nothing for the agent to run |
 | `plugins/media` | `needs` and a reference, with nothing in the package but those |
+| `plugins/files` | `needs` beside `modules`: commands of the machine and libraries, in one reference |
 | `plugins/mcp` | a program, with dependencies of its own |
 | `plugins/telegram` | a service with instances, and nothing else |
 | `plugins/discord` | a service with instances, beside a program and a source |

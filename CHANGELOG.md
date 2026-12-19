@@ -4,6 +4,33 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A files plugin, `@rhizogrip/spore-plugin-files`: it needs `rg`, `fd`, `jq`, `tree` and `file` and
+  gives the agent a reference to them, with `smol-toml` and `jsonc-parser` for the programs it
+  writes (`apt install ripgrep fd-find jq tree file`; Debian and Ubuntu name fd `fdfind`, and the
+  plugin needs it as `fd`).
+
+### Changed
+
+- **An output too long to show says to `read` it.** A stream over 4096 bytes came back with
+  `withheld` saying to read it in parts or run a program over it, and agents then spent several
+  rounds on `grep`, `sed` and small programs for a file one `read` returns whole. The text now
+  names `read` with the path alone, and the default identity says the same before the first
+  `cat`. A spore already made, and the operator's copy of the default sporangium, keep their own
+  `spore.cmk`: add the sentence there by hand.
+
+### Fixed
+
+- **The `commit` sporangium reads the diff it writes about.** It often stopped at the first lines
+  of a diff and wrote as if it had read it all, and answered `UNFINISHED:` to a very large one. It
+  now reads until the end of the file, and its hook sends the list of files changed with each diff,
+  from which it writes when the diff is too large to finish. The hook also flushes the spore before
+  each draft: asked twice about one change, it repeated its first answer without reading. A spore
+  already made from it keeps its own `spore.cmk` and hook: copy both from the sporangium.
+
 ## [1.83.0] — Changed: a fan-out's report is read where it is printed, however many parts; added: each cell's start and end in its root's log
 
 ### Changed
