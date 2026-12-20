@@ -1101,6 +1101,16 @@ export function readSaidSoFar (ws) {
 
 const saidOfEntry = ({ at, entryNo, message }) => ({ ...message, at, entryNo })
 
+/**
+ * What a person or the model said among the first `count` messages, in order: what long-term
+ * memory indexes. A tool's result is a call record, which memory leaves to the trail, so it is
+ * never read or decoded here.
+ */
+export function readSpokenBefore (ws, count) {
+  return reading(ws, [], db => db.prepare("SELECT * FROM (SELECT * FROM transcript WHERE kind = 'message' ORDER BY entryNo LIMIT ?) WHERE role IS NOT 'tool' ORDER BY entryNo")
+    .all(Number.isFinite(count) ? count : -1).map(transcriptEntry).map(saidOfEntry))
+}
+
 export function countSaidSoFar (ws) {
   return reading(ws, 0, db => db.prepare("SELECT count(*) AS n FROM transcript WHERE kind = 'message'").get().n)
 }

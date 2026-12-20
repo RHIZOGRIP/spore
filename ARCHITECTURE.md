@@ -3614,7 +3614,8 @@ figure is given here.
   compactions over entry numbers and reads only the entries the history keeps. The transcript is
   never pruned and `retain` does not bound it, so what reads all of it grows with the spore's
   life: the bm25 store keeps no index and builds one over every message that has left the
-  context, at every turn start. `memory: vectors` indexes each message once.
+  context, at every turn start: the sentence index alone, from what was said and not from the
+  tools' results, which are never read for it. `memory: vectors` indexes each message once.
 - **`/tmp/spore-<uid>` accumulates.** Sockets are named by pid and time and unlinked on a clean
   close; a runner that is killed leaves its files, and nothing sweeps them.
 

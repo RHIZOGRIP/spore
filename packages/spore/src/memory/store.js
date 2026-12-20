@@ -79,7 +79,7 @@ export function openStore (ws, { backend, push, pull, floor = 0, embedding = nul
   const build = BACKENDS[backend]
   if (!build) throw new Error(`unknown memory backend: ${backend} — one of ${Object.keys(BACKENDS).join(', ')}`)
 
-  let indexes = null
+  const indexes = {}
   const unreadable = []
 
   // Rebuilt rather than persisted. At BM25 over a few hundred facts this costs nothing
@@ -87,20 +87,19 @@ export function openStore (ws, { backend, push, pull, floor = 0, embedding = nul
   // cannot do this — each chunk is a model call — so `vectors` keeps its index in the
   // store, behind the same interface, which is why this returns a handle and names no
   // file format.
-  const ready = () => {
-    if (indexes) return indexes
-    const units = {}
-    for (const unit of [SENTENCE, TURN]) {
-      // Both indexes scan the same notes; a file that cannot be read fails once.
-      const found = []
-      const chunks = chunksOf(ws, unit, { horizon, unreadable: found })
-      for (const bad of found) {
-        if (!unreadable.some(seen => seen.path === bad.path)) unreadable.push(bad)
-      }
-      units[unit] = { chunks, index: build(chunks, { unit, socket, key, mo, embedding }) }
+  //
+  // Each is built when it is first asked: push ranks sentences and pull ranks turns, and a
+  // turn that only pushes should not pay to read and index everything a second time.
+  const ready = (unit) => {
+    if (indexes[unit]) return indexes[unit]
+    // Both indexes scan the same notes; a file that cannot be read fails once.
+    const found = []
+    const chunks = chunksOf(ws, unit, { horizon, unreadable: found })
+    for (const bad of found) {
+      if (!unreadable.some(seen => seen.path === bad.path)) unreadable.push(bad)
     }
-    indexes = units
-    return indexes
+    indexes[unit] = { chunks, index: build(chunks, { unit, socket, key, mo, embedding }) }
+    return indexes[unit]
   }
 
   // Memory is what was said *before* now. The transcript is indexed, and the turn being
@@ -108,7 +107,7 @@ export function openStore (ws, { backend, push, pull, floor = 0, embedding = nul
   // itself — measured at 16.88 against the next chunk's 2.00, a slot of five spent
   // handing the model back what it just asked.
   const rank = async (unit, text, take) => {
-    const { chunks, index } = ready()[unit]
+    const { chunks, index } = ready(unit)
     if (!chunks.length || !take) return []
     const scores = await index.query(text, { signal })
     return chunks

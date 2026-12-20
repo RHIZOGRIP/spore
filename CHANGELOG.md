@@ -30,6 +30,15 @@ All notable changes to this project are documented here. Format follows
   finishing, the partial text replaced the earlier turns on every later turn. It is now refused
   like an empty one, the history stays whole, and `compaction_failed` says why.
 
+### Changed
+
+- **Recall at a turn's start reads the transcript once, and none of the tools' results.** A spore
+  with `memory:` built both of its indexes for every turn, the one recall uses and the one
+  `$SPORE_RECALL` uses, each reading and decoding the whole transcript, tool results included,
+  though neither indexes them. A turn now builds the one index it asks, from the messages a
+  person or the model wrote. What is recalled, and in what order, is unchanged. The cost still
+  grows with what the spore has said: the bm25 store keeps no index between turns.
+
 ## [1.84.0] — Added: a files plugin; changed: a turn reads `/sys`, a long output says to `read` it, and `openai/` models read the identity from the prompt cache
 
 ### Added

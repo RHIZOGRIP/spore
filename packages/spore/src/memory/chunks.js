@@ -23,7 +23,7 @@ import { relative, resolve } from 'node:path'
 
 import { textOf } from '../core/message.js'
 
-import { isTranscriptAnchor, readSaidAround, readSaidSoFar, transcriptAnchor } from '../core/spore-dir.js'
+import { isTranscriptAnchor, readSaidAround, readSpokenBefore, transcriptAnchor } from '../core/spore-dir.js'
 
 export const SENTENCE = 'sentence'
 export const TURN = 'turn'
@@ -141,8 +141,7 @@ export function chunksOf (ws, unit, { horizon, unreadable }) {
   // in context, so everything before it has been evicted and is the store's business.
   // It also makes indexing once-per-turn-ever rather than once per turn per turn, which
   // is the difference between viable and not for a backend that pays a model call a chunk.
-  const messages = readSaidSoFar(ws).slice(0, horizon)
-  for (const message of messages) {
+  for (const message of readSpokenBefore(ws, horizon)) {
     const text = said(message)
     if (!text) continue
     // The entry, so following the anchor lands on the message it came from; and who said it
