@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **A turn too long for its model keeps what it was asked.** When a model call overflowed the
+  window, recovery dropped the oldest messages after the first of the conversation, so in any turn
+  but a spore's first it reached the message the turn was answering, kept 200 characters of it,
+  and the turn went on to answer without it. It now drops what came before the turn, then the
+  turn's own earliest calls, and never what was said to it during the turn; when nothing else is
+  left the turn ends on `CONTEXT_OVERFLOW`. The note that says what was dropped is kept once,
+  where each drop added another.
+
 ## [1.84.0] — Added: a files plugin; changed: a turn reads `/sys`, a long output says to `read` it, and `openai/` models read the identity from the prompt cache
 
 ### Added

@@ -93,33 +93,23 @@ export function compactIfNeeded (messages, { contextLimit, budgetRatio = 0.7, bu
 }
 
 /**
- * Drop the oldest complete turn-group from messages.
- * Never drops messages[0] (initial user prompt).
- *
- * A turn-group is:
- *   - assistant(toolCalls) + consecutive tool_results → all removed
- *   - standalone assistant (no toolCalls) → 1 message removed
- *   - user at index > 0 → 1 message removed
+ * Drop the oldest turn-group `keep` does not hold: an assistant message with the results of
+ * the calls it made, or one message on its own. Recovery from an overflow removes what was said
+ * longest ago, and what the turn was asked is what it may not remove.
  *
  * @param {Array} messages
+ * @param {{ beforeDrop: (dropped: Array) => void, keep: (message: object) => boolean }} opts
  * @returns {number} messages removed (0 if nothing droppable)
  */
-export function dropOldestTurnGroup (messages, { beforeDrop }) {
-  if (messages.length <= 1) return 0
+export function dropOldestTurnGroup (messages, { beforeDrop, keep }) {
+  const at = messages.findIndex(message => message.role !== 'tool' && !keep(message))
+  if (at === -1) return 0
 
-  const msg = messages[1]
-
-  // Assistant with toolCalls: drop it + all consecutive tool_results
-  if (msg.role === 'assistant' && msg.toolCalls?.length) {
-    let end = 2
+  let end = at + 1
+  if (messages[at].role === 'assistant' && messages[at].toolCalls?.length) {
     while (end < messages.length && messages[end].role === 'tool') end++
-    beforeDrop(messages.slice(1, end))
-    messages.splice(1, end - 1)
-    return end - 1
   }
-
-  // Standalone assistant or user at index > 0: drop 1
-  if (beforeDrop) beforeDrop(messages.slice(1, 2))
-  messages.splice(1, 1)
-  return 1
+  beforeDrop(messages.slice(at, end))
+  messages.splice(at, end - at)
+  return end - at
 }

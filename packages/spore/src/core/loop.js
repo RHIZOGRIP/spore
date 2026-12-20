@@ -91,7 +91,10 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
   if (!continuing) onMessage(userMsg)
   const usage = { input: 0, output: 0, thinking: 0, cacheWrite: 0, cacheRead: 0, cost: 0 }
   const guard = createLoopGuard({ logger })
-  const resilientModel = withRecovery(model, { messages, sessionMemory, logger, emitter, signal, deadline })
+  // What this turn was asked, which an overflow never drops. A turn carried on from a fork does
+  // not say where it began, so everything a user message says in it is held.
+  const request = new WeakSet(continuing ? messages.filter(m => m.role === 'user') : [messages.at(-1)])
+  const resilientModel = withRecovery(model, { messages, sessionMemory, keep: (m) => request.has(m), logger, emitter, signal, deadline })
   const { contextLimit, maxResultSize } = computeBudget(model)
   const blind = takesNoImages(model.info()) ? model.id : null
   let lastInputTokens = 0
@@ -120,7 +123,11 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     }
     return null
   }
-  const append = (msg) => { messages.push(msg); onMessage(msg) }
+  const append = (msg) => {
+    if (msg.role === 'user') request.add(msg)
+    messages.push(msg)
+    onMessage(msg)
+  }
 
   // An answer its check sent back goes out as it was when the turn cannot finish correcting it.
   const release = (round, because) => {

@@ -6,7 +6,8 @@
  * Handles:
  *   - Errors marked retryable → backoff + retry on the same model, at most
  *     MAX_RETRIES times.
- *   - Context overflow → compact, then drop the oldest turn group, + retry.
+ *   - Context overflow → compact, then drop the oldest turn group that is not what the turn
+ *     was asked, + retry; throw when only that is left.
  *   - Typed errors not marked retryable → throw immediately.
  *   - Anything else → retry once, then throw.
  */
@@ -14,7 +15,7 @@
 import { effectiveContextLimit } from 'mohdel'
 
 import { compactIfNeeded, dropOldestTurnGroup } from './context-guard.js'
-import { CONTEXT_NOTICE, mark } from '../core/marks.js'
+import { CONTEXT_NOTICE, mark, marked } from '../core/marks.js'
 import { SporeError } from '../observability/errors.js'
 
 const MAX_RETRIES = 3
@@ -29,14 +30,16 @@ const BACKOFF_BASE_MS = 1000
  * @param {object} opts
  * @param {Array} opts.messages — messages array (for compaction on overflow)
  * @param {object} opts.sessionMemory — keeps what a dropped turn-group said
+ * @param {(message: object) => boolean} opts.keep — what an overflow may not drop: what the turn was asked
  * @param {object} opts.logger
  * @param {object} opts.emitter
  * @param {() => number} opts.deadline — when the turn's hard wall falls, in epoch ms, read at each
  *   refusal since an owner can raise the wall while the turn runs
  * @returns {{ answer: Function }}
  */
-export function withRecovery (model, { messages, sessionMemory, logger, emitter, signal, deadline }) {
+export function withRecovery (model, { messages, sessionMemory, keep, logger, emitter, signal, deadline }) {
   if (!model) throw new Error('withRecovery: model is required')
+  if (typeof keep !== 'function') throw new Error('withRecovery: keep is required')
   if (typeof deadline !== 'function') throw new Error('withRecovery: deadline is required')
   const emit = (type, data) => emitter.emit(type, data)
 
@@ -112,9 +115,15 @@ export function withRecovery (model, { messages, sessionMemory, logger, emitter,
               }
 
               // Stage 2: extract session memory + drop oldest turn-group
-              const dropped = dropOldestTurnGroup(messages, { beforeDrop: (msgs) => sessionMemory.extract(msgs) })
+              const dropped = dropOldestTurnGroup(messages, {
+                beforeDrop: (msgs) => sessionMemory.extract(msgs),
+                keep: (message) => keep(message) || marked(message, CONTEXT_NOTICE)
+              })
               if (dropped > 0) {
                 overflowDrops++
+                // The new notice carries every fact the last one did, so the last one goes.
+                const stale = messages.findIndex(message => marked(message, CONTEXT_NOTICE))
+                if (stale !== -1) messages.splice(stale, 1)
                 const kept = sessionMemory.format()
                 const factCount = sessionMemory.getFacts().length
                 logger.warn({ err, dropped, remaining: messages.length }, '[recovery] dropped messages (turn-group)')
@@ -135,7 +144,7 @@ export function withRecovery (model, { messages, sessionMemory, logger, emitter,
               }
             }
 
-            // Nothing left to compact or drop
+            // Nothing left that is not what the turn was asked: it ends on the overflow.
             throw err
           }
 

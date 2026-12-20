@@ -377,8 +377,8 @@ describe('recovery supervisor', () => {
     const res = await onTheClock(wrapped.answer(() => ({}), {}))
     expect(res.output).toBe('ok')
     expect(callCount).toBe(4)
-    // 3 turn-groups dropped (2 msgs each = 6 removed) + 3 context notices, from 11 → 8
-    expect(messages.length).toBe(8)
+    // 3 turn-groups dropped (2 msgs each = 6 removed) + the one context notice, from 11 → 6
+    expect(messages.length).toBe(6)
   })
 
   it('overflow drops do not consume general retry budget', async () => {
@@ -418,8 +418,35 @@ describe('recovery supervisor', () => {
     }
     const wrapped = recoveryOf(model, { messages })
     await expect(onTheClock(wrapped.answer(() => ({}), {}))).rejects.toThrow(expect.objectContaining({ type: 'CONTEXT_OVERFLOW' }))
-    // Should have dropped 50 then stopped. 61 - 50 dropped + 50 context notices = 61
-    expect(messages.length).toBe(61)
+    // Should have dropped 50 then stopped. 61 - 50 dropped + the one context notice = 12
+    expect(messages.length).toBe(12)
+  })
+
+  it('ends on the overflow, the request whole, when only what the turn was asked is left', async () => {
+    const request = { role: 'user', content: 'summarize the three files, and write the report in French' }
+    const correction = { role: 'user', content: 'in Spanish, not French' }
+    const messages = [
+      { role: 'user', content: 'an earlier question' },
+      { role: 'assistant', content: 'an earlier answer' },
+      request,
+      { role: 'assistant', content: 'reading' },
+      correction
+    ]
+    const sent = []
+    const model = {
+      info: () => ({ contextTokenLimit: 100 }),
+      id: 'test/model',
+      answer: async (prompt) => {
+        sent.push(prompt.filter(m => m.role === 'user' && !m.content.startsWith('[System:')))
+        throw typedError('CONTEXT_OVERFLOW', { detail: 'context exceeded' })
+      }
+    }
+    const wrapped = recoveryOf(model, { messages, keep: (message) => message === request || message === correction })
+    await expect(onTheClock(wrapped.answer(() => [...messages], {}))).rejects.toThrow(expect.objectContaining({ type: 'CONTEXT_OVERFLOW' }))
+
+    expect(sent).toHaveLength(4)
+    for (const said of sent.slice(1)) expect(said.slice(-2)).toEqual([request, correction])
+    expect(sent.at(-1)).toEqual([request, correction])
   })
 
   it('throws immediately when nothing to drop', async () => {

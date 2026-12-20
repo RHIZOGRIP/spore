@@ -204,6 +204,8 @@ describe('context guard', () => {
 // ── dropOldestTurnGroup ────────────────────────────────────────
 
 describe('dropOldestTurnGroup', () => {
+  const first = (messages) => { const [request] = messages; return (message) => message === request }
+
   it('drops assistant + tool_result group', () => {
     const messages = [
       { role: 'user', content: 'go' },
@@ -212,7 +214,7 @@ describe('dropOldestTurnGroup', () => {
       { role: 'assistant', content: '', toolCalls: [{ id: 'c2', name: 'write', arguments: {} }] },
       { role: 'tool', toolCallId: 'c2', content: 'ok' }
     ]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(2)
     expect(messages.length).toBe(3)
     expect(messages[1].toolCalls[0].id).toBe('c2')
@@ -226,7 +228,7 @@ describe('dropOldestTurnGroup', () => {
       { role: 'tool', toolCallId: 'c2', content: 'b' },
       { role: 'assistant', content: 'done' }
     ]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(3)
     expect(messages.length).toBe(2)
     expect(messages[1].content).toBe('done')
@@ -239,15 +241,15 @@ describe('dropOldestTurnGroup', () => {
       { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'read', arguments: {} }] },
       { role: 'tool', toolCallId: 'c1', content: 'data' }
     ]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(1)
     expect(messages.length).toBe(3)
     expect(messages[1].toolCalls[0].id).toBe('c1')
   })
 
-  it('never drops messages[0]', () => {
+  it('never drops what it is told to keep', () => {
     const messages = [{ role: 'user', content: 'go' }]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(0)
     expect(messages.length).toBe(1)
   })
@@ -258,7 +260,7 @@ describe('dropOldestTurnGroup', () => {
       { role: 'user', content: 'follow-up' },
       { role: 'assistant', content: 'reply' }
     ]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(1)
     expect(messages.length).toBe(2)
     expect(messages[1].content).toBe('reply')
@@ -273,11 +275,11 @@ describe('dropOldestTurnGroup', () => {
     expect(messages.length).toBe(11)
 
     for (let i = 0; i < 5; i++) {
-      const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+      const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
       expect(dropped).toBe(2)
     }
     expect(messages.length).toBe(1)
-    expect(dropOldestTurnGroup(messages, { beforeDrop () {} })).toBe(0)
+    expect(dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })).toBe(0)
   })
 
   it('handles compacted markers', () => {
@@ -287,10 +289,31 @@ describe('dropOldestTurnGroup', () => {
       { role: 'tool', toolCallId: 'c1', content: '[compacted — re-read if needed]' },
       { role: 'assistant', content: 'done' }
     ]
-    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {} })
+    const dropped = dropOldestTurnGroup(messages, { beforeDrop () {}, keep: first(messages) })
     expect(dropped).toBe(2)
     expect(messages.length).toBe(2)
     expect(messages[1].content).toBe('done')
+  })
+
+  it('drops what came before the request, and neither the request nor a correction said after it', () => {
+    const request = { role: 'user', content: 'write the report, in French' }
+    const correction = { role: 'user', content: 'make that Spanish' }
+    const messages = [
+      { role: 'user', content: 'an earlier question' },
+      { role: 'assistant', content: 'an earlier answer' },
+      request,
+      { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'read', arguments: {} }] },
+      { role: 'tool', toolCallId: 'c1', content: 'data' },
+      correction,
+      { role: 'assistant', content: '', toolCalls: [{ id: 'c2', name: 'read', arguments: {} }] },
+      { role: 'tool', toolCallId: 'c2', content: 'more' }
+    ]
+    const keep = (message) => message === request || message === correction
+    const dropped = []
+    for (let n; (n = dropOldestTurnGroup(messages, { beforeDrop () {}, keep }));) dropped.push(n)
+
+    expect(dropped).toEqual([1, 1, 2, 2])
+    expect(messages).toEqual([request, correction])
   })
 
   it('calls beforeDrop with messages about to be removed', () => {
@@ -301,7 +324,7 @@ describe('dropOldestTurnGroup', () => {
       { role: 'tool', toolCallId: 'c1', toolName: 'read', content: 'file contents here' },
       { role: 'assistant', content: 'done' }
     ]
-    dropOldestTurnGroup(messages, { beforeDrop: (msgs) => { captured = msgs } })
+    dropOldestTurnGroup(messages, { beforeDrop: (msgs) => { captured = msgs }, keep: first(messages) })
     expect(captured).toHaveLength(2)
     expect(captured[0].role).toBe('assistant')
     expect(captured[1].role).toBe('tool')
@@ -314,7 +337,7 @@ describe('dropOldestTurnGroup', () => {
       { role: 'assistant', content: 'standalone answer' },
       { role: 'assistant', content: 'later' }
     ]
-    dropOldestTurnGroup(messages, { beforeDrop: (msgs) => { captured = msgs } })
+    dropOldestTurnGroup(messages, { beforeDrop: (msgs) => { captured = msgs }, keep: first(messages) })
     expect(captured).toHaveLength(1)
     expect(captured[0].content).toBe('standalone answer')
   })
