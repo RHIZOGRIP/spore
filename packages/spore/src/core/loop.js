@@ -8,7 +8,7 @@ import { withRecovery } from '../resilience/recovery.js'
 import { executeTools } from './tool-kernel.js'
 import { textOf } from './message.js'
 import { takesNoImages } from './media.js'
-import { MAX_EMPTY_RETRIES, accountUsage, resolveEmptyCompletion } from './answer-result.js'
+import { MAX_EMPTY_RETRIES, accountUsage, isBlank, resolveEmptyCompletion } from './answer-result.js'
 import { SporeError } from '../observability/errors.js'
 import { WRAP_ASKED } from './ending.js'
 import { limitText } from './units.js'
@@ -365,6 +365,17 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     // (bounded) instead of returning empty.
     if (resolveEmptyCompletion(res, { emptyState, emit, append, logger, round: i })) continue
 
+    // Still nothing once the nudges are spent. A turn already wrapping, or holding an answer its
+    // check sent back, has an ending of its own; any other has failed, and is recorded so, since
+    // a turn that ended `answer` with nothing said can be neither read nor carried on.
+    const blank = isBlank(res.output)
+    if (blank && held === null && !wrapped) {
+      throw new SporeError('the model gave no answer', {
+        type: 'MODEL_REPLY_EMPTY',
+        detail: `round ${i}: ${emptyState.retries + 1} replies running with nothing in them`
+      })
+    }
+
     // An answer that says something will happen later is false while the schedule meant to make
     // it happen will not fire, and the turn that wrote it is the one that can still put it right.
     // Told once a turn; an answer given after that goes out, with the refusal in the event log.
@@ -386,7 +397,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
     // Told once a turn, like a schedule: the answer given after that goes out whatever its check
     // says of it. A first answer on the round that reaches a hard limit is not checked: no round
     // is left to correct it in.
-    if (checkAnswer && res.output && (held !== null || !crossed('hard', spent(i + 1)))) {
+    if (checkAnswer && !blank && (held !== null || !crossed('hard', spent(i + 1)))) {
       const verdict = await checkAnswer(res.output, signal)
       if (signal?.aborted) {
         if (walled()) return release(i + 1, 'hard:wall')
@@ -417,8 +428,8 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
       }
     }
 
-    if (!res.output && held !== null) return release(i + 1, 'no answer followed')
-    const output = res.output || null
+    if (blank && held !== null) return release(i + 1, 'no answer followed')
+    const output = blank ? null : res.output
     emitter.emit('complete', { output, usage, rounds: i + 1, stopReason: ended() })
     return { output, messages, rounds: i + 1, usage, stopReason: ended(), ...asked(), spent: spent(i + 1) }
   }

@@ -13,6 +13,7 @@
 
 import { COMPACTED, mark, marked } from '../core/marks.js'
 import { textOf } from '../core/message.js'
+import { isBlank } from '../core/answer-result.js'
 import { estimateTokens, compactIfNeeded } from './context-guard.js'
 import { silent } from '../observability/logger.js'
 
@@ -109,24 +110,26 @@ export async function compactHistory (messages, { model, contextLimit, budget: w
   logger.debug({ messages: head.length, chars: headText.length }, '[compaction] summarizing')
   onStarted?.({ messages: head.length, kept: tail.length, estimated, sent, budget })
 
-  let summary
+  let res
   try {
     // Summarizing is a model call like any other: it obeys the deadline, and what it
     // costs is part of what the turn cost. Without the signal a 30ms hard wall waited
     // for it; without the cost it vanished from the record entirely, because the
     // broker client counts it as ours while the loop's own usage never sees it.
-    const res = await model.answer([
+    res = await model.answer([
       { role: 'system', content: [{ type: 'text', text: SUMMARIZE_PROMPT }] },
       { role: 'user', content: headText }
     ], signal ? { signal } : {})
-    summary = res.output
-    onCost?.(res?.cost || 0)
+    onCost?.(res.cost || 0)
   } catch (e) {
     if (signal?.aborted) return messages
     return failed(`summarizing failed: ${e.message}`)
   }
 
-  if (!summary) return failed('the summary came back empty')
+  // A summary cut short would stand in for the whole head on every later turn.
+  if (res.status === 'incomplete') return failed(`the summary was cut short${res.warning ? `: ${res.warning}` : ''}`)
+  const summary = res.output
+  if (isBlank(summary)) return failed('the summary came back empty')
 
   logger.debug({ messages: head.length, summaryChars: summary.length }, '[compaction] compacted')
 

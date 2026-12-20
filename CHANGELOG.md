@@ -21,6 +21,14 @@ All notable changes to this project are documented here. Format follows
   read, and applies to `read` alone: the same file, the same arguments, unchanged, five rounds
   running, ends the turn as `soft:progress`. A command asked again with the same answer is how an
   agent waits, and is left alone.
+- **A turn whose model says nothing fails, and can be carried on.** After three replies running
+  with nothing in them the turn was recorded as ended `answer` with no output: `spore show` said
+  `failed` and `spore continue` refused it as finished. It now ends as an error,
+  `MODEL_REPLY_EMPTY`, which `continue` carries on. A reply of spaces alone counts as nothing,
+  where it went out as the answer. A turn already wrapping at a limit still ends at that limit.
+- **A summary cut short is not kept.** When history was summarized and the model stopped before
+  finishing, the partial text replaced the earlier turns on every later turn. It is now refused
+  like an empty one, the history stays whole, and `compaction_failed` says why.
 
 ## [1.84.0] — Added: a files plugin; changed: a turn reads `/sys`, a long output says to `read` it, and `openai/` models read the identity from the prompt cache
 

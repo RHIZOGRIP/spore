@@ -244,6 +244,14 @@ describe('a history over its budget that is not summarized', () => {
     const empty = await failing(mockModel(''))
     expect(empty.failures).toEqual([expect.objectContaining({ why: 'the summary came back empty' })])
 
+    const blank = await failing(mockModel(' \n '))
+    expect(blank.result).toBe(blank.messages)
+    expect(blank.failures).toEqual([expect.objectContaining({ why: 'the summary came back empty' })])
+
+    const cut = await failing({ info: () => ({ contextTokenLimit: 1000 }), answer: async () => ({ status: 'incomplete', warning: 'insufficientOutputBudget', output: 'The user asked for' }) })
+    expect(cut.result).toBe(cut.messages)
+    expect(cut.failures).toEqual([expect.objectContaining({ why: 'the summary was cut short: insufficientOutputBudget' })])
+
     const whole = await failing(mockModel('S'), [{ role: 'user', content: 'x'.repeat(5000) }, { role: 'assistant', content: 'y'.repeat(5000) }])
     expect(whole.failures).toEqual([expect.objectContaining({ why: expect.stringContaining('the whole history') })])
   })

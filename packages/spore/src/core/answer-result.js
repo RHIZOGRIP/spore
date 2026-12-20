@@ -11,6 +11,9 @@ import { NUDGE, mark } from './marks.js'
 // a model that keeps returning empty still terminates.
 export const MAX_EMPTY_RETRIES = 2
 
+/** A reply with nothing in it: none, empty, or only spaces. */
+export const isBlank = (output) => output == null || String(output).trim() === ''
+
 /**
  * Accumulate one call's usage into the running tally and emit the per-call
  * `usage` event. Returns what this call's prompt weighed — input, cache read and cache
@@ -67,9 +70,7 @@ export function accountUsage (res, { usage, emit, modelId, elapsedMs }) {
  * @returns {boolean}                         — true → retry, false → treat as final
  */
 export function resolveEmptyCompletion (res, { emptyState, emit, append, logger, round }) {
-  const output = res.output
-  const blank = output == null || String(output).trim() === ''
-  if (blank && emptyState.retries < MAX_EMPTY_RETRIES) {
+  if (isBlank(res.output) && emptyState.retries < MAX_EMPTY_RETRIES) {
     emptyState.retries++
     logger.warn({ round, retry: emptyState.retries }, '[loop] empty completion — nudging for a response')
     emit('empty_completion', { round, retry: emptyState.retries })

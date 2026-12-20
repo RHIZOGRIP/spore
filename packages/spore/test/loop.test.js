@@ -221,11 +221,19 @@ describe('tool loop', () => {
     })
   })
 
-  it('gives up after the empty-retry cap (no infinite loop)', async () => {
-    const m = mockModel([completed(''), completed('  '), completed(null)])
-    const res = await loopOf({ limits: { rounds: { soft: 10, hard: 12 } }, model: m, prompt: 'q', tools: TOOLS, toolFns: makeToolFns() })
-    expect(res.output).toBeNull()
-    expect(m.calls).toHaveLength(3) // original + MAX_EMPTY_RETRIES (2)
+  it('fails the turn, rather than ending it as answered, when every reply is empty, blank or missing', async () => {
+    for (const replies of [['', '  ', null], [null, null, null], ['\n', ' \t ', '']]) {
+      const m = mockModel(replies.map(completed))
+      await expect(loopOf({ limits: { rounds: { soft: 10, hard: 12 } }, model: m, prompt: 'q', tools: TOOLS, toolFns: makeToolFns() }))
+        .rejects.toMatchObject({ type: 'MODEL_REPLY_EMPTY', detail: 'round 2: 3 replies running with nothing in them' })
+      expect(m.calls).toHaveLength(3) // original + MAX_EMPTY_RETRIES (2)
+    }
+  })
+
+  it('ends a turn already wrapping at its limit, with nothing said, when every reply after the wrap is empty', async () => {
+    const m = mockModel([toolUse([{ name: 'echo', args: { text: 'x' } }]), completed(''), completed(' '), completed(null)])
+    const res = await loopOf({ limits: { rounds: { soft: 1, hard: 9 } }, model: m, prompt: 'q', tools: TOOLS, toolFns: makeToolFns() })
+    expect(res).toMatchObject({ output: null, stopReason: 'soft:rounds' })
   })
 
   it('executes one tool call then returns final answer', async () => {

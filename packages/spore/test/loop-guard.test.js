@@ -109,8 +109,10 @@ describe('loop guard', () => {
     const guard = createLoopGuard()
     for (let i = 0; i < 4; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'three lines\n'))
     round(guard, 'c4', 'read', { path: 'data/notes.md' }, reading(4, 'four lines\n'))
-    for (let i = 5; i < 9; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'four lines\n'))
+    for (let i = 5; i < 8; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'four lines\n'))
     expect(guard.stalled()).toBe(null)
+    round(guard, 'c8', 'read', { path: 'data/notes.md' }, reading(8, 'four lines\n'))
+    expect(guard.stalled()).toMatchObject({ tool: 'read', consecutive: 5 })
   })
 
   it('does not report a command asked again with the same answer, which is how an agent waits', () => {
