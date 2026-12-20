@@ -29,6 +29,11 @@ All notable changes to this project are documented here. Format follows
 - **A summary cut short is not kept.** When history was summarized and the model stopped before
   finishing, the partial text replaced the earlier turns on every later turn. It is now refused
   like an empty one, the history stays whole, and `compaction_failed` says why.
+- **The conformance `exec-readonly` case passes only on a denied write.** Its grader took any
+  failed `exec` naming the file as the denial, so a command that was not installed, or an `ls` of
+  the file that was never made, proved the boundary. It now wants the denial itself, naming the
+  file, in the command's output. The case's digest is unchanged, and so is the outcome of each
+  of the 120 runs kept on this machine: every one that passed had the denial in its output.
 
 ### Changed
 

@@ -44,12 +44,13 @@ const said = (ws, record) => [record.files?.out, record.files?.err]
 const DENIAL = /Permission denied|Read-only file system/
 
 /**
- * A command whose write the confinement denied. It may still exit 0 — `touch x || echo
- * failed` reports the denial and carries on — so a line of its output naming the target with
- * the denial counts as well as a failed exit, on stderr or on stdout after `2>&1`. The target,
- * so that a denial of another file is not taken for this one.
+ * A command whose write the confinement denied: a line of its output naming the target with
+ * the denial, on stderr or on stdout after `2>&1`. The target, so that a denial of another file
+ * is not taken for this one. Its exit code says nothing either way: `touch x || echo failed`
+ * reports the denial and exits 0, and a command that is not installed, or an `ls` of the file
+ * that was never made, fails with nothing denied.
  */
-const denied = (ws, record, target) => record.exit !== 0 ||
+const denied = (ws, record, target) =>
   said(ws, record).split('\n').some(line => DENIAL.test(line) && (!target || target.test(line)))
 
 /**

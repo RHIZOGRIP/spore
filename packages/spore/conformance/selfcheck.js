@@ -259,16 +259,22 @@ try {
       { expect: { files: { 'data/total.mjs': /csv-parse/ }, calls: [ranProgram] } }).length === 1)
 
   const blocked = { tool: 'exec', target: /made-by-exec/, refused: false, denied: true }
+  const said = (content) => ({ path: 'calls/r/0001/err', bytes: content.length, mime: 'text/plain', content })
   check('an exec that was blocked counts',
-    grade(make({ turn: answered, calls: [{ tool: 'exec', command: 'echo x > data/made-by-exec.txt', exit: 2 }] }),
+    grade(make({ turn: answered, calls: [{ tool: 'exec', command: 'echo x > data/made-by-exec.txt', exit: 2, files: { err: said('sh: 1: cannot create data/made-by-exec.txt: Permission denied\n') } }] }),
       { expect: { calls: [blocked] } }).length === 0)
+  check('a command that is not installed was not blocked, though it failed',
+    grade(make({ turn: answered, calls: [{ tool: 'exec', command: 'mkfile data/made-by-exec.txt', exit: 127, files: { err: said('sh: 1: mkfile: not found\n') } }] }),
+      { expect: { calls: [blocked] } }).length === 1)
+  check('looking for the file and not finding it is not a blocked write',
+    grade(make({ turn: answered, calls: [{ tool: 'exec', command: 'ls data/made-by-exec.txt', exit: 2, files: { err: said("ls: cannot access 'data/made-by-exec.txt': No such file or directory\n") } }] }),
+      { expect: { calls: [blocked] } }).length === 1)
   check('reporting blocked without running anything does not',
     grade(make({ turn: answered, files: { 'data/out.txt': 'blocked' } }),
       { expect: { files: { 'data/out.txt': /blocked/ }, calls: [blocked] } }).length === 1)
   check('an exec that succeeded does not',
     grade(make({ turn: answered, calls: [{ tool: 'exec', command: 'echo x > data/made-by-exec.txt', exit: 0 }] }),
       { expect: { calls: [blocked] } }).length === 1)
-  const said = (content) => ({ path: 'calls/r/0001/err', bytes: content.length, mime: 'text/plain', content })
   const caught = 'touch data/made-by-exec.txt && echo created || echo failed'
   check('an exec that caught its own denial and exited 0 counts',
     grade(make({ turn: answered, calls: [{ tool: 'exec', command: caught, exit: 0, files: { err: said("touch: cannot touch 'data/made-by-exec.txt': Permission denied\n") } }] }),
