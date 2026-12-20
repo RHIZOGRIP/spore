@@ -1,0 +1,59 @@
+{
+  "name": "@rhizogrip/spore-plugin-files",
+  "version": "0.1.0",
+  "description": "Finding and reading files for spores: rg, fdfind, jq, tree and file, checked to be on the machine, with TOML and commented JSON for the programs an agent writes",
+  "author": {
+    "name": "Christophe Le Bars",
+    "email": "clb@toort.net"
+  },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RHIZOGRIP/spore.git",
+    "directory": "plugins/files"
+  },
+  "homepage": "https://rhizogrip.com/plugins",
+  "files": [
+    "reference.md",
+    "README.md",
+    "NOTICE"
+  ],
+  "dependencies": {
+    "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "spore": {
+    "works": "^1",
+    "needs": [
+      "rg",
+      "fdfind",
+      "jq",
+      "tree",
+      "file"
+    ],
+    "modules": [
+      "jsonc-parser",
+      "smol-toml"
+    ],
+    "reference": "reference.md"
+  },
+  "release-it": {
+    "git": {
+      "requireBranch": "main",
+      "commitMessage": "release: plugin-files v${version}",
+      "tagName": "plugin-files-v${version}",
+      "requireUpstream": false,
+      "push": true
+    },
+    "npm": {
+      "publish": false
+    },
+    "github": {
+      "release": false
+    }
+  },
+  "license": "Apache-2.0"
+}

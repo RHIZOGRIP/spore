@@ -8,10 +8,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Added
 
-- A files plugin, `@rhizogrip/spore-plugin-files`: it needs `rg`, `fd`, `jq`, `tree` and `file` and
+- A files plugin, `@rhizogrip/spore-plugin-files`: it needs `rg`, `fdfind`, `jq`, `tree` and `file` and
   gives the agent a reference to them, with `smol-toml` and `jsonc-parser` for the programs it
-  writes (`apt install ripgrep fd-find jq tree file`; Debian and Ubuntu name fd `fdfind`, and the
-  plugin needs it as `fd`).
+  writes (`apt install ripgrep fd-find jq tree file`; the plugin needs fd as `fdfind`, the name Debian
+  and Ubuntu give it).
 
 ### Changed
 
@@ -21,6 +21,11 @@ All notable changes to this project are documented here. Format follows
   names `read` with the path alone, and the default identity says the same before the first
   `cat`. A spore already made, and the operator's copy of the default sporangium, keep their own
   `spore.cmk`: add the sentence there by hand.
+- **A turn reads `/sys`.** It is now among the system directories the agent and its commands may
+  read. Chromium lists `/sys/bus/pci/devices` when it starts and aborted when refused, so a spore
+  running a project's own Playwright or Puppeteer could not start a browser. Chromium started by
+  a turn still needs `--no-sandbox --disable-dev-shm-usage`: a command writes neither `/proc` nor
+  `/dev/shm`.
 
 ### Fixed
 

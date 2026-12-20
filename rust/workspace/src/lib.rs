@@ -361,8 +361,8 @@ pub const NATIVE_ARCH: &str = "x64";
 #[cfg(target_arch = "aarch64")]
 pub const NATIVE_ARCH: &str = "arm64";
 
-const SYSTEM_READ_PATHS: [&str; 9] = [
-    "/usr", "/lib", "/lib64", "/etc", "/bin", "/sbin", "/proc", "/dev", "/run",
+const SYSTEM_READ_PATHS: [&str; 10] = [
+    "/usr", "/lib", "/lib64", "/etc", "/bin", "/sbin", "/proc", "/sys", "/dev", "/run",
 ];
 
 const MAX_LINK_DEPTH: u32 = 32;

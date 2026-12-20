@@ -203,6 +203,17 @@ sporangium's `spore.cmk` is a template, not a spore, and may leave `model` out. 
 it then runs on the model in the operator's default sporangium — only its `model:` line is read
 for that — which `spore config set model <provider>/<name>` writes.
 
+A model id may end in `:<effort>`, how hard the model thinks on every call of the spore:
+
+```
+model: openai/gpt-6.1-sol:high
+```
+
+The levels are the ones the model's catalog entry lists (`mo model show <provider>/<name>`). Left
+out, the model runs at the catalog's default for it. A level the entry does not list, or an
+effort on a model that takes none, fails the turn with mohdel's `SESSION_INVALID_OUTPUT_EFFORT`.
+The same suffix is accepted wherever a model id is: `models` and the values of `cell-models`.
+
 **In a precursor**, `model` is optional and is a **name** from the spore's
 [`cell-models`](#cell-models), never a model id. It must be a name (letter first; letters,
 digits, `-`, `_`), so `model: openai/gpt-6.1-sol` is refused. Left out, the cell runs on the
