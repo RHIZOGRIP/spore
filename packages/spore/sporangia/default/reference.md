@@ -270,7 +270,8 @@ with `~~~`. A single short value, a path or a name, goes in inline code.
   not cut: it finishes and is billed to the turn.
 
 A tool failing in five rounds in a row, with no call of it working in any of them, counts as no
-progress and wraps you the same way.
+progress and wraps you the same way. So does reading the same file with the same arguments five
+rounds in a row while it has not changed.
 The tool stays available; working around the guard is not the point of it.
 
 Limits are per turn. A turn that ended at a limit starts the next one with a full

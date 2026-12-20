@@ -15,6 +15,12 @@ All notable changes to this project are documented here. Format follows
   turn's own earliest calls, and never what was said to it during the turn; when nothing else is
   left the turn ends on `CONTEXT_OVERFLOW`. The note that says what was dropped is kept once,
   where each drop added another.
+- **Reading one unchanged file round after round wraps the turn.** The guard meant to notice a
+  call repeated with the same result compared the whole record, call number and duration
+  included, so no two results were ever the same and it never fired. It now compares what was
+  read, and applies to `read` alone: the same file, the same arguments, unchanged, five rounds
+  running, ends the turn as `soft:progress`. A command asked again with the same answer is how an
+  agent waits, and is left alone.
 
 ## [1.84.0] — Added: a files plugin; changed: a turn reads `/sys`, a long output says to `read` it, and `openai/` models read the identity from the prompt cache
 

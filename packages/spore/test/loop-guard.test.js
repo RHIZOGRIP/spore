@@ -79,10 +79,10 @@ describe('loop guard', () => {
 
   it('counts identical calls sent in one round as one outcome', () => {
     const guard = createLoopGuard()
-    const same = recorded({ tool: 'exec', exit: 0, files: { out: { content: '3\n' } } })
-    const calls = [0, 1, 2, 3, 4, 5].map(i => ({ id: `s${i}`, name: 'exec', arguments: { command: 'wc -l x' } }))
+    const same = recorded({ tool: 'read', exit: 0, content: 'three lines\n' })
+    const calls = [0, 1, 2, 3, 4, 5].map(i => ({ id: `s${i}`, name: 'read', arguments: { path: 'data/notes.md' } }))
     guard.observe(calls)
-    guard.record(calls.map(call => recordedResult(call.id, 'exec', same.record)))
+    guard.record(calls.map(call => recordedResult(call.id, 'read', same.record)))
     expect(guard.stalled()).toBe(null)
   })
 
@@ -95,11 +95,29 @@ describe('loop guard', () => {
   // Arguments alone said nothing about whether anything happened. A workspace is
   // mutable — cells write into it while the agent watches — so the same command
   // twice is how an arrival is seen. The result not changing either is the signal.
-  it('reports a run of identical outcomes, and only when the result repeats too', () => {
+  const reading = (i, content) => recorded({ tool: 'read', call: String(i).padStart(4, '0'), durationMs: i + 1, exit: 0, path: 'data/notes.md', content, eof: true })
+
+  it('reports a file read five rounds running and found the same, each read a call of its own', () => {
+    const guard = createLoopGuard()
+    for (let i = 0; i < 4; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'three lines\n'))
+    expect(guard.stalled()).toBe(null)
+    round(guard, 'c4', 'read', { path: 'data/notes.md' }, reading(4, 'three lines\n'))
+    expect(guard.stalled()).toMatchObject({ tool: 'read', consecutive: 5 })
+  })
+
+  it('starts the count again when the file read has changed', () => {
+    const guard = createLoopGuard()
+    for (let i = 0; i < 4; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'three lines\n'))
+    round(guard, 'c4', 'read', { path: 'data/notes.md' }, reading(4, 'four lines\n'))
+    for (let i = 5; i < 9; i++) round(guard, `c${i}`, 'read', { path: 'data/notes.md' }, reading(i, 'four lines\n'))
+    expect(guard.stalled()).toBe(null)
+  })
+
+  it('does not report a command asked again with the same answer, which is how an agent waits', () => {
     const guard = createLoopGuard()
     const same = recorded({ tool: 'exec', exit: 0, files: { out: { content: '3\n' } } })
-    for (let i = 0; i < 5; i++) round(guard, `c${i}`, 'exec', { command: 'wc -l x' }, same)
-    expect(guard.stalled()).toMatchObject({ tool: 'exec', consecutive: 5 })
+    for (let i = 0; i < 20; i++) round(guard, `c${i}`, 'exec', { command: 'wc -l x' }, same)
+    expect(guard.stalled()).toBe(null)
   })
 
   it('does not report a poll whose answer keeps changing', () => {
@@ -120,7 +138,7 @@ describe('loop guard', () => {
       answer: async (prompt) => {
         rounds++
         if (prompt.some(msg => textOf(msg).startsWith('[System: this turn has'))) return { status: 'complete', output: 'what I have so far' }
-        return { status: 'tool_use', toolCalls: [{ id: `c${rounds}`, name: 'exec', arguments: { command: 'same' } }] }
+        return { status: 'tool_use', toolCalls: [{ id: `c${rounds}`, name: 'read', arguments: { path: 'data/same.md' } }] }
       }
     }
 
@@ -128,13 +146,13 @@ describe('loop guard', () => {
     const result = await loopOf({
       model: m,
       prompt: 'go',
-      tools: [{ name: 'exec', description: 'run', parameters: { type: 'object', properties: {} } }],
-      toolFns: { exec: () => recorded({ tool: 'exec', exit: 0 }) },
+      tools: [{ name: 'read', description: 'read', parameters: { type: 'object', properties: {} } }],
+      toolFns: { read: () => recorded({ tool: 'read', call: String(rounds).padStart(4, '0'), exit: 0, content: 'same\n' }) },
       emitter: { emit: (name, e) => name === 'wrap' && wrapped.push(e), on () {} },
       limits: { rounds: { soft: 20, hard: 22 } }
     })
 
-    expect(wrapped[0]).toMatchObject({ dimension: 'progress', tool: 'exec' })
+    expect(wrapped[0]).toMatchObject({ dimension: 'progress', tool: 'read' })
     // Every call ran. Nothing was refused, and nothing said "identical arguments".
     const results = result.messages.filter(msg => msg.role === 'tool')
     expect(results.some(msg => marked(msg, REFUSED))).toBe(false)
