@@ -26,6 +26,12 @@ All notable changes to this project are documented here. Format follows
   running a project's own Playwright or Puppeteer could not start a browser. Chromium started by
   a turn still needs `--no-sandbox --disable-dev-shm-usage`: a command writes neither `/proc` nor
   `/dev/shm`.
+- mohdel `4.13.4` → `4.13.5`. A spore on an `openai/` model reads its identity from the prompt
+  cache: OpenAI's recent models place `instructions` after the input, outside the cache, and
+  mohdel now sends the system prompt as the developer message that opens the input. A `chatgpt/`
+  call is sent the same way and is still not cached by that route.
+- Dependencies: OpenTelemetry `0.303`, as mohdel's; `fflate`, `sharp`, `mammoth`, `officeparser`,
+  `marked` and `ws` at their latest patch or minor.
 
 ### Fixed
 

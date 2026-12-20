@@ -30,7 +30,7 @@
     "NOTICE"
   ],
   "dependencies": {
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "peerDependencies": {
     "@rhizogrip/spore": "^1.49.0"
