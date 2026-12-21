@@ -1,9 +1,9 @@
 {
   "name": "spore-leaderboard",
   "private": true,
-  "version": "1.84.0",
+  "version": "1.85.0",
   "dependencies": {
-    "@rhizogrip/spore": "1.84.0",
+    "@rhizogrip/spore": "1.85.0",
     "node-linux-x64": "24.24.0"
   }
 }

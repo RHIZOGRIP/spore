@@ -44,9 +44,9 @@ const manifest = {
   run: `${node} <install>/run.mjs --isolated-container ${config} <task_file> <logs> </dev/null > <logs>/spore.txt 2> <logs>/spore-stderr.txt`,
   trajectory: 'atif',
   board: {
-    command: 'Spore runBatch with the code identity, <model> at <effort> and <task> as a single turn',
+    command: 'Spore runBatch with the default identity, <model> at <effort> and <task> as a single turn',
     wire_api: 'Chat Completions through the local provider in mohdel. A private catalog entry points at the meter.',
-    deviations: 'Fresh workspace with the task directory linked as project/. The code prompt, tools and loop come from the npm release. Interactive ask and quiet are omitted. The disposable container provides isolation, so nested Spore confinement is disabled for this trial only. No pre-existing plugins, memory or account.'
+    deviations: 'Fresh workspace with the task directory linked as project/. The default prompt, tools and loop come from the npm release. Interactive ask and quiet are omitted. The disposable container provides isolation. The exec tool retains its write restrictions. No pre-existing plugins, memory or account.'
   },
   settings: {
     context_window: {
@@ -86,19 +86,19 @@ const manifest = {
     ],
     tools: {
       default: 'read, write, edit, exec, wsexec. No preinstalled third-party plugins.',
-      source: 'sporangia/code/spore.cmk and run.mjs definition'
+      source: 'sporangia/default/spore.cmk and run.mjs definition'
     },
     instructions: {
-      files: 'Shipped code identity with the standard workspace rules and task checkout. No benchmark-specific instructions.',
-      source: 'sporangia/code/spore.cmk and src/core/workspace.js'
+      files: 'Shipped default identity with the standard workspace rules and task checkout. No benchmark-specific instructions.',
+      source: 'sporangia/default/spore.cmk and src/core/workspace.js'
     },
     permissions: {
       mode: 'One unattended turn as a non-root user with write access to the logs and checkout. The checkout must be outside /tmp and is linked as project/.',
       source: 'run.mjs and rust/runner/src/main.rs'
     },
     loop: {
-      limits: 'Shipped soft/hard limits of 100/120 rounds and 30/40 minutes. The local provider carries no token prices. The external timeout still applies.',
-      source: 'sporangia/code/spore.cmk and src/core/loop.js'
+      limits: 'Shipped soft/hard limits of 40/45 rounds and 10/12 minutes. The local provider carries no token prices. The external timeout still applies.',
+      source: 'sporangia/default/spore.cmk and src/core/loop.js'
     }
   }
 }

@@ -1,6 +1,8 @@
 # Harness Leaderboard adapter
 
-The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace. The adapter reads the instruction from a file and calls `runBatch` once with the [code identity](../../packages/spore/sporangia/code/spore.cmk). It disables `ask` and `quiet` for unattended execution and keeps the identity's round and time limits.
+The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace from the [default sporangium](../../packages/spore/sporangia/default/spore.cmk) (`name: spore`). The adapter reads the instruction from a file and calls `runBatch` once. It disables `ask` and `quiet` for unattended execution and keeps the shipped prompt, memory settings, round and time limits.
+
+For standalone runs, see the [Harbor pilot with rootless Podman](pilot/README.md).
 
 ## Container requirements
 
@@ -28,7 +30,8 @@ The adapter configures mohdel with the route's model, context window, output lim
 
 | Log file | Contents |
 | --- | --- |
-| `trajectory.json` | [ATIF](https://docs.harborframework.com/agents/atif) v1.7 transcript with tool calls, observations and final token totals. Type markers represent non-text content. |
+| `spore.cmk` | Effective workspace definition with the task's model alias, tool list, checkout grant and isolation setting |
+| `trajectory.json` | [ATIF](https://docs.harborframework.com/agents/atif) v1.7 transcript with `extra.sporangium`, tool calls, observations and final token totals. Type markers represent non-text content. |
 | `spore.txt` | Final answer |
 | `spore-stderr.txt` | Diagnostics |
 

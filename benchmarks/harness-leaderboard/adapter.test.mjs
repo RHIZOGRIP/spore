@@ -36,12 +36,12 @@ test('misconfigured endpoints and incomplete routes fail before model access', (
   for (const key of Object.keys(route)) assert.throws(() => catalog({ ...route, [key]: undefined }))
 })
 
-test('the shipped code identity and limits stay intact', () => {
+test('the shipped default identity, memory and limits stay intact', () => {
   const require = createRequire(import.meta.url)
   const dir = dirname(require.resolve('@rhizogrip/spore/package.json'))
   const tools = ['read', 'write', 'edit', 'exec', 'wsexec']
   const opts = { knownTools: [...tools, 'ask', 'quiet'] }
-  const original = parseDefinition(readFileSync(join(dir, 'sporangia/code/spore.cmk'), 'utf8'), { ...opts, seed: true })
+  const original = parseDefinition(readFileSync(join(dir, 'sporangia/default/spore.cmk'), 'utf8'), { ...opts, seed: true })
   const task = parseDefinition(definition('/app'), opts)
   assert(!original.error && !task.error)
   assert.deepEqual(task, {
@@ -68,10 +68,12 @@ test('ATIF observations stay with the right calls across parallel and repeated I
   ]
   const config = { ...route, id: 'session' }
   const draft = trajectory(messages.slice(0, 2), config)
+  assert.equal(draft.extra.sporangium, 'default')
   assert.equal(draft.final_metrics, undefined)
   const trace = trajectory(messages, config, {
     inputTokens: 12, cacheReadTokens: 4, cacheWriteTokens: 2, outputTokens: 10, thinkingTokens: 3
   })
+  assert.equal(trace.extra.sporangium, 'default')
   assert.deepEqual(trace.steps.map(s => s.step_id), [1, 2, 3, 4])
   assert.deepEqual(trace.steps[1].observation.results, [
     { source_call_id: 'B', content: 'second' },

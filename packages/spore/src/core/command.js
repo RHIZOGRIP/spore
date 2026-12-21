@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { resolve } from 'node:path'
@@ -66,16 +66,27 @@ const GROUP_POLL_MS = 50
 
 function cpuTicks (pid, depth = 3) {
   let total = 0
+  let threads
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
     total += Number(fields[11]) + Number(fields[12])
+    threads = Number(fields[17])
   } catch { return total }
   if (depth <= 0) return total
+  // Process CPU includes all threads, but Linux lists each child only under
+  // the thread that spawned it. A worker thread can own the busy subprocess.
+  const tasks = `/proc/${pid}/task`
+  let tids = [pid]
   try {
-    const kids = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim()
-    for (const kid of kids ? kids.split(/\s+/) : []) total += cpuTicks(Number(kid), depth - 1)
+    if (threads > 1) tids = readdirSync(tasks)
   } catch {}
+  for (const tid of tids) {
+    try {
+      const kids = readFileSync(`${tasks}/${tid}/children`, 'utf8').trim()
+      for (const kid of kids ? kids.split(/\s+/) : []) total += cpuTicks(Number(kid), depth - 1)
+    } catch {}
+  }
   return total
 }
 
@@ -88,9 +99,10 @@ function sizeOf (file) {
  * neither its output nor its CPU time has grown for `idleMs`, and under `confine` it runs through
  * the `confine` binary: Landlock, then exec.
  *
- * @returns {Promise<{ exit: number|null, signal: string|null, killed: 'deadline'|'idle'|null, spawnError: string|null, lastProgressAt: number }>}
+ * `idleLimit` can shorten an idle wait based on the last progress and the live turn deadline.
+ * @returns {Promise<{ exit: number|null, signal: string|null, killed: 'deadline'|'idle'|null, spawnError: string|null, lastProgressAt: number, idleMs?: number }>}
  */
-export async function runShell ({ command, cwd, inAbs, outAbs, errAbs, confine, env, timeoutMs, idleMs, signal: sig }) {
+export async function runShell ({ command, cwd, inAbs, outAbs, errAbs, confine, env, timeoutMs, idleMs, idleLimit, signal: sig }) {
   const kept = confine?.keep ?? []
   const refused = keptRefusal(kept, Boolean(confine?.contain))
   if (refused) return { exit: null, signal: null, killed: null, spawnError: `${refused.problem} — ${refused.fix}`, lastProgressAt: Date.now() }
@@ -152,12 +164,15 @@ export async function runShell ({ command, cwd, inAbs, outAbs, errAbs, confine, 
     const now = Date.now()
     const bytes = sizeOf(outAbs) + sizeOf(errAbs)
     const cpu = cpuTicks(child.pid)
-    if (bytes > seen.bytes || cpu > seen.cpu) {
-      seen = { bytes, cpu }
-      lastProgressAt = now
-    }
+    if (bytes > seen.bytes || cpu > seen.cpu) lastProgressAt = now
+    // An exiting child can lower the total. Measure the next interval from here.
+    seen = { bytes, cpu }
+    const windowMs = idleLimit ? Math.min(idleMs, idleLimit(lastProgressAt)) : idleMs
     if (now - startedAt >= timeoutMs) killed = 'deadline'
-    else if (now - lastProgressAt >= idleMs) killed = 'idle'
+    else if (now - lastProgressAt >= windowMs) {
+      killed = 'idle'
+      idleMs = windowMs
+    }
     if (killed) killGroup()
   }, SAMPLE_MS)
 
@@ -181,5 +196,5 @@ export async function runShell ({ command, cwd, inAbs, outAbs, errAbs, confine, 
     if (typeof inFd === 'number') closeSync(inFd)
   }
 
-  return { exit, signal: signalName, killed, spawnError, lastProgressAt }
+  return { exit, signal: signalName, killed, spawnError, lastProgressAt, idleMs }
 }

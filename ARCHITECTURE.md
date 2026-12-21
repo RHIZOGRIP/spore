@@ -95,6 +95,13 @@ The caller names paths at call time. There are no fixed filenames.
 | `timeout` | optional seconds, default 30, ceiling 3600 — a fan-out declares its own |
 | `idle` | optional seconds without output or CPU before the command is killed, default 120; past `timeout`, the timeout ends it first |
 
+After an idle stop, the next model round gets a safeguard across both shell tools. If the
+requested idle interval would run to or beyond the turn's hard wall, Spore allows up to
+120 seconds of inactivity or half the time left at the last progress, whichever is shorter.
+The sampler checks the live deadline so an extension can restore the requested interval.
+New output or CPU activity restarts the idle clock. A shortened wait records the effective
+`idleMs` and the original `requestedIdleMs`. Spore never reruns a command automatically.
+
 `out` and `err` are auto-named `calls/<runId>/<seq>/out` and `.../err` when the caller
 omits them — extensionless. They sit beside the record: a stream the caller did not name is the
 call's leftover, not a workspace product, so one directory is one call and dropping a run takes its

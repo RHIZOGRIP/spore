@@ -289,7 +289,9 @@ export async function runSpore ({
   }
   events.emit('turn_start', { startedAt: turnStartedAt })
   events.emit('inbox_read', { inboxTo: inboxAt })
+  const deadline = () => wallFrom + live.wall.hard
   let { fns, defs, run } = makeTools(WS, maxOutput, trail, {
+    deadline,
     traceparent: formatTraceparent(sporeDispatchSpan),
     modelSocket,
     storeSocket,
@@ -461,7 +463,7 @@ export async function runSpore ({
       describe: (name, args) => describeCall(name, args, calls),
       limits: live,
       relimited: () => relimits.splice(0),
-      deadline: () => wallFrom + live.wall.hard,
+      deadline,
       // A file put there by `wsexec` was never checked by `write`.
       refusedSchedules: () => schedules ? refusedSince(WS, wallFrom, schedules) : [],
       checkAnswer: check

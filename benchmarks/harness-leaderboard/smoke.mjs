@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path'
 const [install, parent, keep, routes] = process.argv.slice(2).map(p => resolve(p))
 assert(install && parent, 'Usage: node smoke.mjs INSTALL SCRATCH_PARENT [ARTIFACT_DIRECTORY [ROUTES_JSON]]')
 const binary = join(install, 'node_modules/node-linux-x64/bin/node')
+const identity = readFileSync(join(install, 'node_modules/@rhizogrip/spore/sporangia/default/spore.cmk'), 'utf8').split('\n---\n')[1].trim()
 const task = 'Change the greeting in greeting.txt to hello. Check the file.\nLeave the literal $(echo untouched) alone.'
 const key = randomUUID()
 const cases = routes
@@ -67,6 +68,8 @@ async function trial (route, index) {
     assert(!out.includes(key))
     assert.equal(code, 0, out)
     assert.equal(requests.length, 4)
+    assert(requests[0].body.messages.some(m => m.role === 'system' && m.content.includes(identity)), 'Expected the published default prompt')
+    assert.equal(readFileSync(join(logs, 'spore.cmk'), 'utf8').split('\n---\n')[1].trim(), identity)
     for (const { path, auth, body } of requests) {
       assert.equal(path, '/v1/chat/completions')
       assert(auth)
@@ -83,7 +86,8 @@ async function trial (route, index) {
     }
     const trace = readFileSync(join(logs, 'trajectory.json'), 'utf8')
     assert(!trace.includes(key))
-    const { steps, agent, final_metrics: metrics } = JSON.parse(trace)
+    const { steps, agent, extra, final_metrics: metrics } = JSON.parse(trace)
+    assert.equal(extra.sporangium, 'default')
     assert.equal(agent.model_name, model)
     assert.equal(metrics.total_prompt_tokens, 4000)
     assert.equal(metrics.total_completion_tokens, 72)

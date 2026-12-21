@@ -82,6 +82,14 @@ const EXEC_TIMEOUT_MS = 30000
 const EXEC_TIMEOUT_MAX_MS = 3600000
 const EXEC_IDLE_MS = 120000
 
+// After an idle stop, leave time for another decision if a fresh silent
+// interval could run to the turn's hard wall. Output or CPU resets the
+// interval. A longer wait that fits, including after an extension, still fits.
+export function retryIdleLimit (idleMs, remainingMs) {
+  if (idleMs < remainingMs) return idleMs
+  return Math.max(1, Math.min(EXEC_IDLE_MS, Math.floor(remainingMs / 2)))
+}
+
 const SPORE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SPAWN_BIN = resolve(NATIVE_DIR, 'spore-spawn')
 const FANOUT_BIN = resolve(SPORE_ROOT, 'bin', 'fanout.js')
@@ -120,6 +128,7 @@ export function recordRefusals (fns, trail) {
 }
 
 export function makeTools (WS, maxOutput, trail, {
+  deadline = () => Infinity,
   traceparent = null,
   modelSocket = null,
   storeSocket = null,
@@ -138,6 +147,7 @@ export function makeTools (WS, maxOutput, trail, {
   // Intake for this turn, against the definition's `images` pair. Counted here because
   // `makeTools` is built once per turn, which is the span the bound is declared over.
   const looked = { count: 0, bytes: 0 }
+  const afterIdle = new Set()
   const readRoots = reads.map(r => r.path)
   const writeRoots = writes.map(w => w.path)
   const safe = (p) => safePath(WS, p, { reads: [...readRoots, ...writeRoots] })
@@ -228,7 +238,7 @@ export function makeTools (WS, maxOutput, trail, {
       writeRoots.some(root => text.includes(root))
   }
 
-  const run = ({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, sig }) => runShell({
+  const run = ({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, idleLimit, sig }) => runShell({
     command,
     cwd: WS,
     inAbs,
@@ -242,6 +252,7 @@ export function makeTools (WS, maxOutput, trail, {
     env: { ...process.env, TMPDIR: tmp, SPORE_SPAWN: SPAWN_BIN, SPORE_FANOUT: FANOUT_BIN, SPORE_RECALL: RECALL_BIN, SPORE_SOURCE: SOURCE_BIN, SPORE_SQL: SQL_BIN, SPORE_JOB: JOB_BIN, SPORE_INTERACT: INTERACT_BIN, SPORE_INLINE_BYTES: String(INLINE_BUDGET), ...(traceparent ? { TRACEPARENT: traceparent } : {}), ...(modelSocket ? { SPORE_MODEL_SOCKET: modelSocket } : {}), ...(storeSocket ? { SPORE_STORE_SOCKET: storeSocket } : {}), ...(sourceSocket ? { SPORE_SOURCE_SOCKET: sourceSocket } : {}) },
     timeoutMs,
     idleMs,
+    idleLimit,
     signal: sig
   })
 
@@ -254,11 +265,21 @@ export function makeTools (WS, maxOutput, trail, {
     const { call, outAbs, errAbs } = targets
     mkdirSync(tmp, { recursive: true })
 
-    const ran = await run({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, sig })
+    // A round is one decision. Sibling calls in the same batch have not seen
+    // each other's results. Both shell tools share the next round's budget.
+    const idleLimit = afterIdle.has(call.round) ? last => retryIdleLimit(idleMs, deadline() - last) : null
+    const ran = await run({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, idleLimit, sig })
 
-    const hint = confined && ran.exit !== 0 && refusedWrite(errAbs)
+    let hint = confined && ran.exit !== 0 && refusedWrite(errAbs)
       ? `exec is read-only: nothing it runs can write but ${TMP_DIR}/. ${[DATA_DIR, PRECURSOR_DIR, ...writes.map(w => w.name)].map(dir => `${dir}/`).join(', ')} are writable — make the same write with write, edit or wsexec.`
       : null
+    if (ran.killed === 'idle') {
+      if (Number.isInteger(call.round)) afterIdle.add(call.round + 1)
+      const left = deadline() - Date.now()
+      const clock = Number.isFinite(left) ? ` About ${Math.max(0, Math.floor(left / 1000))}s left in this turn.` : ''
+      const reduced = ran.idleMs < idleMs ? ' The requested idle wait would have used the rest of the turn.' : ''
+      hint = [hint, `No new output or CPU activity observed.${reduced}${clock} Check for a blocked process before waiting longer. For a short diagnostic, keep stdout and stderr separate and remove filters such as tail that wait for the process to exit.`].filter(Boolean).join(' ')
+    }
 
     // The runtime removes only what the runtime named; a caller-named path
     // stays even when empty, because its emptiness is a fact about the run.
@@ -271,7 +292,8 @@ export function makeTools (WS, maxOutput, trail, {
       signal: ran.signal,
       killed: ran.killed,
       timeoutMs,
-      idleMs,
+      idleMs: ran.idleMs ?? idleMs,
+      ...(ran.idleMs < idleMs ? { requestedIdleMs: idleMs } : {}),
       lastProgressAt: new Date(ran.lastProgressAt).toISOString(),
       ...(ran.spawnError ? { spawnError: ran.spawnError } : {}),
       ...(hint ? { hint } : {}),

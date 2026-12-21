@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url)
 const pkg = require.resolve('@rhizogrip/spore/package.json')
 const { version } = require(pkg)
 const alias = 'local/trial'
+const sporangium = 'default'
 
 export function catalog ({ model, baseURL, effort, context, output, modalities }) {
   const url = new URL(baseURL)
@@ -37,9 +38,9 @@ export function catalog ({ model, baseURL, effort, context, output, modalities }
 
 export function definition (taskDir) {
   if (/[\r\n,[\]]/.test(taskDir)) throw Error('Task path cannot be represented in spore.cmk')
-  const source = readFileSync(join(dirname(pkg), 'sporangia/code/spore.cmk'), 'utf8')
+  const source = readFileSync(join(dirname(pkg), 'sporangia', sporangium, 'spore.cmk'), 'utf8')
   const split = source.indexOf('\n---\n')
-  if (split < 0) throw Error('Missing code identity')
+  if (split < 0) throw Error(`Missing ${sporangium} identity`)
   const head = source.slice(0, split).replace(/^tools: .*$/m, 'tools: [read, write, edit, exec, wsexec]')
   return head + `\nmodel: ${alias}\nwrites: [project=${taskDir}]\nunconfined: true` + source.slice(split)
 }
@@ -81,14 +82,14 @@ export function trajectory (messages, { model, effort, id }, turn) {
     session_id: id,
     agent: { name: 'spore', version, model_name: model },
     steps,
+    extra: { sporangium, ...(turn && { stop_reason: turn.stopReason, rounds: turn.rounds }) },
     ...(turn && {
       final_metrics: {
         total_steps: steps.length,
         total_prompt_tokens: turn.inputTokens + turn.cacheReadTokens + turn.cacheWriteTokens,
         total_cached_tokens: turn.cacheReadTokens,
         total_completion_tokens: turn.outputTokens + turn.thinkingTokens
-      },
-      extra: { stop_reason: turn.stopReason, rounds: turn.rounds }
+      }
     })
   }
 }
@@ -113,14 +114,16 @@ async function run (args) {
   mkdirSync(join(dir, 'mohdel'), { recursive: true })
   writeFileSync(join(dir, 'mohdel/curated.json'), JSON.stringify(models))
   mkdirSync(ws)
-  writeFileSync(join(ws, 'spore.cmk'), definition(realpathSync('.')))
-  writeFileSync(join(ws, 'sporangium.json'), JSON.stringify({ sporangium: 'code' }))
+  const cmk = definition(realpathSync('.'))
+  writeFileSync(join(ws, 'spore.cmk'), cmk)
+  writeFileSync(join(ws, 'sporangium.json'), JSON.stringify({ sporangium }))
   const opened = openWorkspace(ws, { allowGranted: true })
   if (opened.error) throw Error(opened.error)
   const env = { HOME: root, XDG_CONFIG_HOME: dir, PATH: process.env.PATH, MOHDEL_LOCAL_API_SK: key }
   const id = randomUUID()
   const target = join(logs, 'trajectory.json')
   mkdirSync(logs, { recursive: true })
+  writeFileSync(join(logs, 'spore.cmk'), cmk, { mode: 0o600 })
   let seen = -1
   const save = turn => {
     const messages = readTranscript(ws)

@@ -4,6 +4,30 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.86.0] — Changed: a command stopped for being idle says what to check, and the next one cannot wait out the rest of the turn; fixed: a command working in a subprocess its thread started is not stopped as idle
+
+### Changed
+
+- **A command stopped for being idle says what to check.** Its record's `hint` says that no
+  output or CPU activity was seen, how many seconds the turn has left, and to look for a blocked
+  process before waiting longer: a pipe through `tail` shows nothing until the process exits, so
+  a traceback behind one is never seen.
+- **After an idle stop, the next round's commands cannot wait out the rest of the turn.** When
+  the `idle` a command asks for would reach the turn's hard wall, it is stopped after 120 seconds
+  without output or CPU, or half the time left when it last made progress, whichever is shorter,
+  so the agent gets the result while it can still act on it. Its record then gives the wait that
+  applied as `idleMs` and the one asked for as `requestedIdleMs`. This holds for `exec` and
+  `wsexec` alike, for that one round; a wait that fits in the time left is as asked, and output
+  or CPU starts the count again.
+
+### Fixed
+
+- **A command whose work runs in a subprocess started by one of its threads is not stopped as
+  idle.** Idle detection summed CPU over a command's children, and Linux lists a child under the
+  thread that started it, so one started from a worker thread was never counted: a Python
+  program running a build from a thread was killed after `idle` seconds while it worked. Every
+  thread's children are counted now.
+
 ## [1.85.0] — Added: an adapter for the Harness Leaderboard; fixed: a turn too long for its model keeps what it was asked, and one whose model says nothing fails and can be carried on
 
 ### Added

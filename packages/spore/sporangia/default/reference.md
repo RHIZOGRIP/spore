@@ -443,6 +443,12 @@ written nothing and used no CPU for `idle` seconds — 120 by default, and never
 neither, so a wait of your own prints as it goes, as the loop above does, or asks for a
 longer `idle`. `$SPORE_FANOUT` and a blocking `$SPORE_SPAWN` print their own progress.
 
+After an idle stop, check where the command stopped before waiting again. A pipe through
+`tail` shows nothing until the process exits, so it can hide a traceback: for a short
+diagnostic, leave stdout and stderr to the tool. In the round after an idle stop, an `idle`
+long enough to use the rest of the turn is cut short; the record then gives the wait that
+applied as `idleMs` and the one you asked for as `requestedIdleMs`.
+
 ### A cell you ask again
 
 A cell answers one prompt and is spent. When you expect a second question about the same work

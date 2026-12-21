@@ -12,3 +12,4 @@ ws/
 
 # Local-only convenience file
 Makefile
+benchmarks/harness-leaderboard/pilot

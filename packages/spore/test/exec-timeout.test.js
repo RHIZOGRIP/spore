@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { makeTools } from '../src/tools/make-tools.js'
+import { makeTools, retryIdleLimit } from '../src/tools/make-tools.js'
 import { createCallTrail, readCall } from '../src/core/call-record.js'
 import { hostState } from '../src/core/spore-dir.js'
 import { shownToModel } from './fixtures/as-shown.js'
@@ -88,7 +88,56 @@ describe('idle detection', () => {
     const meta = JSON.parse(await wsexec({ command: 'sleep 30', out: 'data/o.txt', timeout: 60, idle: 3 }))
     expect(meta.killed).toBe('idle')
     expect(meta.idleMs).toBe(3000)
+    expect(meta.hint).toMatch(/stdout and stderr/)
+    expect(meta.hint).not.toMatch(/Infinity/)
   }, 20000)
+
+  it('keeps time for a decision after an idle stop only when the next idle window would exhaust the turn', () => {
+    expect(retryIdleLimit(600000, 440000)).toBe(120000)
+    expect(retryIdleLimit(600000, 600000)).toBe(120000)
+    expect(retryIdleLimit(600000, 720000)).toBe(600000)
+    expect(retryIdleLimit(30000, 440000)).toBe(30000)
+    expect(retryIdleLimit(600000, 14000)).toBe(7000)
+  })
+
+  it('returns a silent retry to the model even across shell tools, with the actual wait recorded', async () => {
+    const trail = createCallTrail(WS, { runId: 'retry', state: hostState(WS), round: 1 })
+    let wall = Date.now() + 60000
+    const tools = shownToModel(makeTools(WS, 50000, trail, { deadline: () => wall }).fns)
+    const command = '(echo failed >&2; sleep 30) 2>&1 | tail -n 10'
+    const first = JSON.parse(await tools.exec({ command, timeout: 30, idle: 2 }))
+    expect(first.killed).toBe('idle')
+    expect(first.files.out).toBeNull()
+    expect(first.hint).toMatch(/left in this turn/)
+    expect(first.hint).toMatch(/tail/)
+
+    trail.round++
+    wall = Date.now() + 14000
+    const retry = JSON.parse(await tools.wsexec({ command, timeout: 30, idle: 30 }))
+    expect(retry.killed).toBe('idle')
+    expect(Date.now()).toBeLessThan(wall)
+    expect(retry.requestedIdleMs).toBe(30000)
+    expect(retry.idleMs).toBeLessThanOrEqual(7000)
+    expect(readCall(WS, 'retry', retry.call).idleMs).toBe(retry.idleMs)
+    expect(retry.hint).toMatch(/rest of the turn/)
+    trail.round++
+    const diagnostic = JSON.parse(await tools.exec({ command: 'echo failed >&2; exit 1' }))
+    expect(diagnostic.files.err.content).toBe('failed\n')
+    expect(diagnostic.hint).toBeUndefined()
+  }, 35000)
+
+  it('counts the CPU of a subprocess launched by a background thread', async () => {
+    const command = `python3 -c '
+import subprocess, sys, threading
+work = "import time; until = time.monotonic() + 8\\nwhile time.monotonic() < until: pass"
+thread = threading.Thread(target=subprocess.run, args=([sys.executable, "-c", work],))
+thread.start()
+thread.join()
+print("done")'`
+    const meta = JSON.parse(await wsexec({ command, idle: 3, timeout: 20 }))
+    expect(meta.killed).toBeUndefined()
+    expect(meta.files.out.content).toBe('done\n')
+  }, 25000)
 
   it('spares a silent wait given an idle window longer than it', async () => {
     const meta = JSON.parse(await wsexec({ command: 'sleep 5; echo done', out: 'data/o.txt', timeout: 60, idle: 20 }))
