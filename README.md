@@ -170,6 +170,7 @@ The details are in [SECURITY.md](SECURITY.md).
 | [docs/library.md](docs/library.md) | every function of the library |
 | [docs/operating.md](docs/operating.md) | running spore on a machine: configuration, limits, services |
 | [docs/plugins.md](docs/plugins.md) | writing a plugin |
+| [benchmarks/harness-leaderboard/README.md](benchmarks/harness-leaderboard/README.md) | building and testing the Harness Leaderboard adapter |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how it is built |
 | [SECURITY.md](SECURITY.md) | what confines an agent, and how to report a problem |
 

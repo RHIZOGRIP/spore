@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- R mapped from ASCII art — stem curves like "(" -->
+  <!-- Left edge: indented top → bulges left middle → curves right bottom -->
+
+  <!-- Row 0:  ██▀███   (top bar extends to x=62, flush with row 1) -->
+  <rect x="10" y="2"  width="7"  height="6" fill="#4ade80"/>
+  <rect x="17" y="2"  width="6"  height="6" fill="#4ade80"/>
+  <rect x="23" y="2"  width="7"  height="3" fill="#4ade80"/>
+  <rect x="30" y="2"  width="6"  height="6" fill="#4ade80"/>
+  <rect x="36" y="1"  width="7"  height="7" fill="#4ade80"/>
+  <rect x="43" y="2"  width="7"  height="6" fill="#4ade80"/>
+  <rect x="50" y="2"  width="7"  height="6" fill="#4ade80"/>
+  <rect x="57" y="2"  width="2"  height="6" fill="#4ade80"/>
+
+  <!-- Row 1: ▓██ ▒ ██▒  (bulges left + extends further right = square corner) -->
+  <rect x="2"  y="9"  width="7"  height="6" fill="#4ade80" opacity="0.8"/>
+  <rect x="9"  y="8"  width="6"  height="7" fill="#4ade80"/>
+  <rect x="15" y="9"  width="7"  height="6" fill="#4ade80"/>
+  <rect x="29" y="9"  width="6"  height="5" fill="#4ade80" opacity="0.5"/>
+  <rect x="43" y="8"  width="7"  height="7" fill="#4ade80"/>
+  <rect x="50" y="8"  width="7"  height="7" fill="#4ade80"/>
+  <rect x="57" y="9"  width="2"  height="5" fill="#4ade80" opacity="0.5"/>
+
+  <!-- Row 2: ▓██ ░▄█ ▒  (still bulged left) -->
+  <rect x="1"  y="16" width="6"  height="6" fill="#4ade80" opacity="0.8"/>
+  <rect x="8"  y="15" width="7"  height="7" fill="#4ade80"/>
+  <rect x="15" y="16" width="6"  height="6" fill="#4ade80"/>
+  <rect x="29" y="16" width="6"  height="5" fill="#4ade80" opacity="0.3"/>
+  <rect x="36" y="19" width="5"  height="3" fill="#4ade80"/>
+  <rect x="42" y="15" width="7"  height="7" fill="#4ade80"/>
+  <rect x="56" y="16" width="5"  height="5" fill="#4ade80" opacity="0.5"/>
+
+  <!-- Row 3: ▒██▀▀█▄   (junction — still left, bowl closes) -->
+  <rect x="2"  y="23" width="6"  height="6" fill="#4ade80" opacity="0.5"/>
+  <rect x="9"  y="22" width="7"  height="7" fill="#4ade80"/>
+  <rect x="16" y="23" width="6"  height="6" fill="#4ade80"/>
+  <rect x="22" y="23" width="7"  height="3" fill="#4ade80"/>
+  <rect x="29" y="22" width="6"  height="3" fill="#4ade80"/>
+  <rect x="35" y="22" width="7"  height="7" fill="#4ade80"/>
+  <rect x="42" y="26" width="6"  height="3" fill="#4ade80"/>
+
+  <!-- Row 4: ░██▓ ▒██▒  (leg extends right, stem starts curving back) -->
+  <rect x="3"  y="30" width="6"  height="5" fill="#4ade80" opacity="0.3"/>
+  <rect x="10" y="29" width="7"  height="7" fill="#4ade80"/>
+  <rect x="17" y="30" width="6"  height="6" fill="#4ade80"/>
+  <rect x="23" y="30" width="7"  height="5" fill="#4ade80" opacity="0.8"/>
+  <rect x="36" y="30" width="5"  height="5" fill="#4ade80" opacity="0.5"/>
+  <rect x="42" y="29" width="7"  height="7" fill="#4ade80"/>
+  <rect x="49" y="30" width="6"  height="6" fill="#4ade80"/>
+  <rect x="56" y="30" width="5"  height="5" fill="#4ade80" opacity="0.5"/>
+
+  <!-- Row 5: ░ ▒▓  (stem curves right, dissolving) -->
+  <rect x="4"  y="37" width="5"  height="5" fill="#4ade80" opacity="0.3"/>
+  <rect x="12" y="36" width="6"  height="7" fill="#4ade80" opacity="0.9"/>
+  <rect x="18" y="37" width="7"  height="6" fill="#4ade80" opacity="0.8"/>
+  <rect x="25" y="36" width="6"  height="6" fill="#4ade80" opacity="0.8"/>
+  <rect x="37" y="37" width="5"  height="4" fill="#4ade80" opacity="0.3"/>
+  <rect x="43" y="36" width="6"  height="6" fill="#4ade80" opacity="0.5"/>
+  <rect x="49" y="37" width="5"  height="5" fill="#4ade80" opacity="0.8"/>
+  <rect x="56" y="37" width="4"  height="4" fill="#4ade80" opacity="0.3"/>
+
+  <!-- Row 6:   ░▒  (stem further right) -->
+  <rect x="14" y="43" width="7"  height="6" fill="#4ade80" opacity="0.7"/>
+  <rect x="21" y="44" width="6"  height="5" fill="#4ade80" opacity="0.5"/>
+  <rect x="27" y="44" width="5"  height="4" fill="#4ade80" opacity="0.5"/>
+  <rect x="37" y="43" width="4"  height="4" fill="#4ade80" opacity="0.3"/>
+  <rect x="49" y="44" width="5"  height="4" fill="#4ade80" opacity="0.5"/>
+  <rect x="56" y="43" width="4"  height="4" fill="#4ade80" opacity="0.3"/>
+
+  <!-- Row 7:   ░░  (stem nearly gone, curving away) -->
+  <rect x="16" y="50" width="6"  height="5" fill="#4ade80" opacity="0.4"/>
+  <rect x="22" y="51" width="5"  height="4" fill="#4ade80" opacity="0.3"/>
+  <rect x="49" y="50" width="4"  height="4" fill="#4ade80" opacity="0.3"/>
+
+  <!-- Row 8:    ░  (last trace) -->
+  <rect x="19" y="56" width="5"  height="3" fill="#4ade80" opacity="0.25"/>
+</svg>

@@ -1,0 +1,71 @@
+"""Offline cross-check against the leaderboard's hlb package and optionally Harbor."""
+import argparse
+import json
+from pathlib import Path
+
+from hlb import community, config
+
+
+def check(folder):
+    bundle = community.bundle(folder)
+    manifest = bundle["manifest"]
+    problems = community.check_schema(manifest, folder)
+    for item in problems:
+        print(item.level, item.message)
+    if any(item.level == "error" for item in problems):
+        raise SystemExit("Invalid manifest")
+    errors = community.conformity_problems(bundle)
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+    install = community.install_dir(manifest)
+    runner = Path(__file__).with_name("run.mjs").read_text()
+    routes = []
+    for model, spec in config.models().items():
+        if not config.released(model):
+            continue
+        provider = spec["default_provider"]
+        wire = config.route_model(model, provider)
+        limits = config.model_limits(model, provider)
+        for effort in config.reasoning_efforts(model):
+            plan = community.render(manifest, wire, effort, limits, bundle["locks"])
+            files = plan["files"]
+            if files[f"{install}/run.mjs"]["content"] != runner:
+                raise SystemExit("Rendered adapter differs from run.mjs")
+            route = files[f"{install}/route.json"]["content"]
+            expected = dict(model=wire, effort=effort, baseURL=community.WIRES["openai-chat"],
+                            context=limits["context_window"], output=limits["max_output_tokens"],
+                            modalities=list(limits["input_modalities"]))
+            if route != expected:
+                raise SystemExit(f"Unexpected rendered settings for {model} {effort}")
+            routes.append(route)
+    if not routes:
+        raise SystemExit("No released routes")
+    print(f"Schema and conformity passed. Verified {len(routes)} rendered routes.")
+    return routes
+
+
+def check_traces(directory, routes):
+    from harbor.models.trajectories.trajectory import Trajectory
+
+    for i, route in enumerate(routes):
+        trace = directory / str(i) / "trajectory.json"
+        result = Trajectory.model_validate_json(trace.read_text())
+        if result.agent.model_name != route["model"] or result.steps[-1].message != "Done.":
+            raise SystemExit(f"Unexpected agent or result in {trace}")
+        if any(s.reasoning_effort != route["effort"] for s in result.steps if s.source == "agent"):
+            raise SystemExit(f"Wrong effort in {trace}")
+    print(f"Harbor validated {len(routes)} smoke trajectories.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path, help="Generated community/spore folder")
+    parser.add_argument("--routes", type=Path, help="Write route settings for smoke.mjs")
+    parser.add_argument("--traces", type=Path, help="Validate smoke.mjs output with Harbor")
+    args = parser.parse_args()
+    routes = check(args.folder)
+    if args.routes:
+        args.routes.write_text(json.dumps(routes, indent=2) + "\n")
+    if args.traces:
+        check_traces(args.traces, routes)

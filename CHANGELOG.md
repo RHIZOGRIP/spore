@@ -4,7 +4,14 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.85.0] — Added: an adapter for the Harness Leaderboard; fixed: a turn too long for its model keeps what it was asked, and one whose model says nothing fails and can be carried on
+
+### Added
+
+- An adapter for the [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard),
+  in `benchmarks/harness-leaderboard/`: it runs a published spore on each task with the `code`
+  identity, in the leaderboard's own container. Its README says how to build and test it. It is
+  not part of the published packages.
 
 ### Fixed
 
