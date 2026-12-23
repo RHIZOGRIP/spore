@@ -19,6 +19,12 @@ All notable changes to this project are documented here. Format follows
   applied as `idleMs` and the one asked for as `requestedIdleMs`. This holds for `exec` and
   `wsexec` alike, for that one round; a wait that fits in the time left is as asked, and output
   or CPU starts the count again.
+- **mohdel 4.13.6.** A call's cost is priced at the tier of its whole prompt, cached tokens
+  included, where a long prompt that was mostly cached was priced at the low tier. A turn on a
+  model with tiered prices (Claude Haiku 5.5 past 100,000 tokens, the OpenAI GPT-6 models past
+  272,000) records a higher cost than before for the same calls, and reaches its `cost` limits
+  sooner. Models with flat prices are unchanged.
+- Dependencies: `marked` 18.4.4, in the Telegram and WhatsApp plugins.
 
 ### Fixed
 

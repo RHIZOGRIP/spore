@@ -31,7 +31,7 @@
     "NOTICE"
   ],
   "dependencies": {
-    "marked": "^18.4.2"
+    "marked": "^18.4.4"
   },
   "peerDependencies": {
     "@rhizogrip/spore": "^1.49.0"
