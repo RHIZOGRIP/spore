@@ -46,7 +46,7 @@ const manifest = {
   board: {
     command: 'Spore runBatch with the default identity, <model> at <effort> and <task> as a single turn',
     wire_api: 'Chat Completions through the local provider in mohdel. A private catalog entry points at the meter.',
-    deviations: 'Fresh workspace with the task directory linked as project/. The default prompt, tools and loop come from the npm release. Interactive ask and quiet are omitted. The disposable container provides isolation. The exec tool retains its write restrictions. No pre-existing plugins, memory or account.'
+    deviations: 'Fresh workspace with the task directory linked as project/. The default prompt, tools and loop come from the npm release. Interactive ask and quiet are omitted. The adapter raises the round and time limits to leave room for the benchmark deadline. The disposable container provides isolation. The exec tool retains its write restrictions. No pre-existing plugins, memory or account.'
   },
   settings: {
     context_window: {
@@ -97,8 +97,8 @@ const manifest = {
       source: 'run.mjs and rust/runner/src/main.rs'
     },
     loop: {
-      limits: 'Shipped soft/hard limits of 40/45 rounds and 10/12 minutes. The local provider carries no token prices. The external timeout still applies.',
-      source: 'sporangia/default/spore.cmk and src/core/loop.js'
+      limits: 'Adapter soft/hard limits of 100000/100005 rounds and 4/5 hours. The external task deadline and inference meter apply. Spore records zero cost for the unpriced local route. The progress guard remains active.',
+      source: 'run.mjs definition and catalog, Spore src/core/loop.js'
     }
   }
 }

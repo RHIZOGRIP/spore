@@ -35,11 +35,19 @@ async function trial (route, index) {
   const prompt = join(temp, 'prompt.md')
   const logs = keep ? join(keep, String(index)) : join(temp, 'logs')
   const requests = []
+  // Cross the shipped 40/45 round limits once before attempting the write.
+  const callsBeforeWrite = index === 0 ? 45 : 0
+  const reads = Array.from({ length: callsBeforeWrite }, (_, i) => {
+    const file = `note-${i}.txt`
+    writeFileSync(join(cwd, file), `Note ${i}\n`)
+    return { ...tool('read', { path: `project/${file}` }), id: `read-${i}` }
+  })
+  const replies = [...reads, ...script]
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks))
-    const call = script[requests.length]
+    const call = replies[requests.length]
     requests.push({ path: req.url, auth: req.headers.authorization === 'Bearer ' + key, body })
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const delta = call ? { role: 'assistant', tool_calls: [call] } : { role: 'assistant', content: 'Done.' }
@@ -67,7 +75,7 @@ async function trial (route, index) {
     const [code] = await once(child, 'close')
     assert(!out.includes(key))
     assert.equal(code, 0, out)
-    assert.equal(requests.length, 4)
+    assert.equal(requests.length, replies.length + 1)
     assert(requests[0].body.messages.some(m => m.role === 'system' && m.content.includes(identity)), 'Expected the published default prompt')
     assert.equal(readFileSync(join(logs, 'spore.cmk'), 'utf8').split('\n---\n')[1].trim(), identity)
     for (const { path, auth, body } of requests) {
@@ -88,14 +96,16 @@ async function trial (route, index) {
     assert(!trace.includes(key))
     const { steps, agent, extra, final_metrics: metrics } = JSON.parse(trace)
     assert.equal(extra.sporangium, 'default')
+    assert.equal(extra.stop_reason, 'answer')
+    assert.equal(extra.rounds, requests.length)
     assert.equal(agent.model_name, model)
-    assert.equal(metrics.total_prompt_tokens, 4000)
-    assert.equal(metrics.total_completion_tokens, 72)
+    assert.equal(metrics.total_prompt_tokens, 1000 * requests.length)
+    assert.equal(metrics.total_completion_tokens, 18 * requests.length)
     assert.equal(metrics.total_steps, steps.length)
     assert.equal(steps.find(s => s.source === 'user').message, task)
     assert.equal(steps.at(-1).message, 'Done.')
     const calls = steps.filter(s => s.tool_calls)
-    assert.equal(calls.length, 3)
+    assert.equal(calls.length, replies.length)
     for (const step of calls) assert.equal(step.observation.results[0].source_call_id, step.tool_calls[0].tool_call_id)
     assert.match(calls.at(-1).observation.results[0].content, /hello/)
     assert.equal(readFileSync(join(cwd, 'greeting.txt'), 'utf8'), 'hello\n')

@@ -36,7 +36,7 @@ test('misconfigured endpoints and incomplete routes fail before model access', (
   for (const key of Object.keys(route)) assert.throws(() => catalog({ ...route, [key]: undefined }))
 })
 
-test('the shipped default identity, memory and limits stay intact', () => {
+test('benchmark limits leave room for Harbor while preserving the default identity and memory', () => {
   const require = createRequire(import.meta.url)
   const dir = dirname(require.resolve('@rhizogrip/spore/package.json'))
   const tools = ['read', 'write', 'edit', 'exec', 'wsexec']
@@ -47,6 +47,11 @@ test('the shipped default identity, memory and limits stay intact', () => {
   assert.deepEqual(task, {
     ...original,
     model: 'local/trial',
+    limits: {
+      rounds: { soft: 100000, hard: 100005 },
+      wall: { soft: 4 * 3600000, hard: 5 * 3600000 },
+      cost: original.limits.cost
+    },
     tools,
     writes: [{ name: 'project', path: '/app' }],
     unconfined: true

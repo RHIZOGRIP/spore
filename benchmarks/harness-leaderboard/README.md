@@ -1,6 +1,6 @@
 # Harness Leaderboard adapter
 
-The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace from the [default sporangium](../../packages/spore/sporangia/default/spore.cmk) (`name: spore`). The adapter reads the instruction from a file and calls `runBatch` once. It disables `ask` and `quiet` for unattended execution and keeps the shipped prompt, memory settings, round and time limits.
+The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace from the [default sporangium](../../packages/spore/sporangia/default/spore.cmk) (`name: spore`). The adapter reads the instruction from a file and calls `runBatch` once. It disables `ask` and `quiet` for unattended execution and keeps the shipped prompt and memory settings.
 
 For standalone runs, see the [Harbor pilot with rootless Podman](pilot/README.md).
 
@@ -25,6 +25,8 @@ node benchmarks/harness-leaderboard/build.mjs "$out"
 The builder creates `$out/community/spore/` with a manifest, logo, npm package descriptor and lockfile. It refuses to overwrite an existing directory. The manifest embeds [run.mjs](run.mjs) for [HFCommunity](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/main/hlb/community.py) to install inside the container.
 
 ## Runtime
+
+Harbor sets the task deadline. Spore requires finite soft and hard limits, so the [adapter](run.mjs) sets them to 100,000 and 100,005 rounds and to 4 and 5 hours for every task. The progress guard remains active. The local model entry has no prices, so Spore records zero internal cost. The external meter accounts for inference.
 
 The adapter configures mohdel with the route's model, context window, output limit and input modalities. It sends explicit reasoning efforts unchanged and omits `reasoning_effort` for the default setting. The [meter](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/main/hlb/data/meter.py#L372) applies the reply limit when Spore omits `max_tokens`.
 

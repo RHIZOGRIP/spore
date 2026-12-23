@@ -41,7 +41,13 @@ export function definition (taskDir) {
   const source = readFileSync(join(dirname(pkg), 'sporangia', sporangium, 'spore.cmk'), 'utf8')
   const split = source.indexOf('\n---\n')
   if (split < 0) throw Error(`Missing ${sporangium} identity`)
-  const head = source.slice(0, split).replace(/^tools: .*$/m, 'tools: [read, write, edit, exec, wsexec]')
+  // Harbor owns the task deadline. Spore requires finite soft/hard pairs, so
+  // leave room beyond a three-hour trial even at several model calls a second.
+  // The local model is unpriced in Spore. The external meter owns spending.
+  const head = source.slice(0, split)
+    .replace(/^tools: .*$/m, 'tools: [read, write, edit, exec, wsexec]')
+    .replace(/^rounds: .*$/m, 'rounds: [100000, 100005]')
+    .replace(/^wall: .*$/m, 'wall: [4h, 5h]')
   return head + `\nmodel: ${alias}\nwrites: [project=${taskDir}]\nunconfined: true` + source.slice(split)
 }
 
