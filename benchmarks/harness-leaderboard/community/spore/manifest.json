@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "spore",
+  "display": "Spore",
+  "vendor": "Rhizogrip",
+  "homepage": "https://github.com/RHIZOGRIP/spore",
+  "license": "Apache-2.0",
+  "logo": "logo.svg",
+  "version": "1.87.0",
+  "install": {
+    "npm": {
+      "package": "@rhizogrip/spore",
+      "lock": "package-lock.json"
+    },
+    "system_packages": [
+      "curl",
+      "coreutils",
+      "tar",
+      "bash",
+      "git"
+    ]
+  },
+  "version_command": "<install>/node_modules/node-linux-x64/bin/node -p \"require('<install>/node_modules/@rhizogrip/spore/package.json').version\"",
+  "wire_api": "openai-chat",
+  "key_env": "MOHDEL_LOCAL_API_SK",
+  "files": [
+    {
+      "path": "<install>/route.json",
+      "format": "json",
+      "content": {
+        "model": "<model>",
+        "baseURL": "<base_url>",
+        "effort": "<effort>",
+        "context": "<context_window>",
+        "output": "<max_output_tokens>",
+        "modalities": "<input_modalities>"
+      }
+    },
+    {
+      "path": "<install>/run.mjs",
+      "format": "text",
+      "content": "/**\n * Adapter for a disposable task container. The released Spore package owns the\n * agent, tools, loop and model broker. The caller supplies the outer sandbox.\n */\nimport { randomUUID } from 'node:crypto'\nimport { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'\nimport { createRequire } from 'node:module'\nimport { tmpdir } from 'node:os'\nimport { dirname, join, resolve } from 'node:path'\nimport { fileURLToPath } from 'node:url'\n\nconst require = createRequire(import.meta.url)\nconst pkg = require.resolve('@rhizogrip/spore/package.json')\nconst { version } = require(pkg)\nconst alias = 'local/trial'\nconst sporangium = 'default'\n\nexport function catalog ({ model, baseURL, effort, context, output, modalities }) {\n  const url = new URL(baseURL)\n  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/v1' || url.username || url.password || url.search || url.hash) throw Error('Expected the local leaderboard meter')\n  if (typeof model !== 'string' || !model.trim() || typeof effort !== 'string' || !/^[a-z0-9_-]+$/i.test(effort)) throw Error('Missing model or effort')\n  if (![context, output].every(x => Number.isSafeInteger(x) && x > 0)) throw Error('Invalid model limits')\n  if (!Array.isArray(modalities) || !modalities.includes('text')) throw Error('Expected text input')\n  return {\n    [alias]: {\n      provider: 'local',\n      creator: 'custom',\n      sdk: 'openai',\n      model,\n      baseURL,\n      contextTokenLimit: context,\n      outputTokenLimit: output,\n      inputFormat: modalities,\n      ...(effort === 'default' ? {} : { defaultThinkingEffort: effort, thinkingEffortLevels: { [effort]: 0 } })\n    }\n  }\n}\n\nexport function definition (taskDir) {\n  if (/[\\r\\n,[\\]]/.test(taskDir)) throw Error('Task path cannot be represented in spore.cmk')\n  const source = readFileSync(join(dirname(pkg), 'sporangia', sporangium, 'spore.cmk'), 'utf8')\n  const split = source.indexOf('\\n---\\n')\n  if (split < 0) throw Error(`Missing ${sporangium} identity`)\n  // Harbor owns the task deadline. Spore requires finite soft/hard pairs, so\n  // leave room beyond a three-hour trial even at several model calls a second.\n  // The local model is unpriced in Spore. The external meter owns spending.\n  const head = source.slice(0, split)\n    .replace(/^tools: .*$/m, 'tools: [read, write, edit, exec, wsexec]')\n    .replace(/^rounds: .*$/m, 'rounds: [100000, 100005]')\n    .replace(/^wall: .*$/m, 'wall: [4h, 5h]')\n  return head + `\\nmodel: ${alias}\\nwrites: [project=${taskDir}]\\nunconfined: true` + source.slice(split)\n}\n\nfunction content (message) {\n  const body = message.content\n  if (typeof body === 'string') return body\n  return (body ?? []).map(part => part.type === 'text' ? part.text : `[${part.type}]`).join('')\n}\n\n// Link observations to their own calls, including parallel tool batches.\nexport function trajectory (messages, { model, effort, id }, turn) {\n  const steps = []\n  const calls = new Map()\n  for (const message of messages) {\n    if (message.role === 'tool') {\n      const owner = calls.get(message.toolCallId)\n      if (!owner) throw Error('Missing tool call in transcript')\n      owner.observation ??= { results: [] }\n      owner.observation.results.push({ source_call_id: message.toolCallId, content: content(message) })\n      continue\n    }\n    const source = message.role === 'assistant' ? 'agent' : message.role\n    const step = { step_id: steps.length + 1, source, message: content(message) }\n    if (source === 'agent') {\n      step.model_name = model\n      step.reasoning_effort = effort\n      if (message.toolCalls?.length) {\n        step.tool_calls = message.toolCalls.map(call => {\n          calls.set(call.id, step)\n          return { tool_call_id: call.id, function_name: call.name, arguments: call.arguments }\n        })\n      }\n    }\n    steps.push(step)\n  }\n  return {\n    schema_version: 'ATIF-v1.7',\n    session_id: id,\n    agent: { name: 'spore', version, model_name: model },\n    steps,\n    extra: { sporangium, ...(turn && { stop_reason: turn.stopReason, rounds: turn.rounds }) },\n    ...(turn && {\n      final_metrics: {\n        total_steps: steps.length,\n        total_prompt_tokens: turn.inputTokens + turn.cacheReadTokens + turn.cacheWriteTokens,\n        total_cached_tokens: turn.cacheReadTokens,\n        total_completion_tokens: turn.outputTokens + turn.thinkingTokens\n      }\n    })\n  }\n}\n\nasync function run (args) {\n  const [flag, configFile, taskFile, logs] = args\n  if (flag !== '--isolated-container' || !logs || args.length !== 4) throw Error('For disposable task containers only: --isolated-container CONFIG TASK_FILE LOG_DIR')\n  if (process.getuid() === 0 || process.geteuid() === 0) throw Error('Spore needs a non-root task user with a writable checkout')\n  accessSync('.', constants.R_OK | constants.W_OK | constants.X_OK)\n  const key = process.env.MOHDEL_LOCAL_API_SK\n  if (!key) throw Error('Missing MOHDEL_LOCAL_API_SK')\n  const config = JSON.parse(readFileSync(configFile, 'utf8'))\n  const models = catalog(config)\n  const task = readFileSync(taskFile, 'utf8')\n  if (!task.trim()) throw Error('Empty task')\n  const root = mkdtempSync(join(tmpdir(), 'spore-trial-'))\n  const ws = join(root, 'agent')\n  const dir = join(root, 'config')\n  process.env.XDG_CONFIG_HOME = dir\n  delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT\n  const { openWorkspace, runBatch, readTranscript, stop, endingOf } = await import('@rhizogrip/spore')\n  mkdirSync(join(dir, 'mohdel'), { recursive: true })\n  writeFileSync(join(dir, 'mohdel/curated.json'), JSON.stringify(models))\n  mkdirSync(ws)\n  const cmk = definition(realpathSync('.'))\n  writeFileSync(join(ws, 'spore.cmk'), cmk)\n  writeFileSync(join(ws, 'sporangium.json'), JSON.stringify({ sporangium }))\n  const opened = openWorkspace(ws, { allowGranted: true })\n  if (opened.error) throw Error(opened.error)\n  const env = { HOME: root, XDG_CONFIG_HOME: dir, PATH: process.env.PATH, MOHDEL_LOCAL_API_SK: key }\n  const id = randomUUID()\n  const target = join(logs, 'trajectory.json')\n  mkdirSync(logs, { recursive: true })\n  writeFileSync(join(logs, 'spore.cmk'), cmk, { mode: 0o600 })\n  let seen = -1\n  const save = turn => {\n    const messages = readTranscript(ws)\n    if (!messages.length && turn) throw Error('No transcript for completed turn')\n    if (!messages.length || (!turn && seen === messages.length)) return\n    const trace = trajectory(messages, { ...config, id }, turn)\n    const json = JSON.stringify(trace, (_, value) => typeof value === 'string' ? value.replaceAll(key, '[redacted]') : value)\n    const pending = target + '.' + randomUUID()\n    writeFileSync(pending, json + '\\n', { mode: 0o600, flag: 'wx' })\n    renameSync(pending, target)\n    seen = messages.length\n  }\n  const cancel = () => stop(ws)\n  process.once('SIGINT', cancel)\n  process.once('SIGTERM', cancel)\n  // Snapshots can race a transcript append. Retry on the next tick and\n  // require a successful, complete export once the runner has stopped.\n  const timer = setInterval(() => {\n    try { save() } catch {}\n  }, 1000)\n  try {\n    const { ended } = await runBatch([{ ws, id, label: 'trial', messages: [task] }], { env, pollMs: 150 })\n    const turn = ended[0].turns[0]\n    save(turn)\n    if (!turn) throw Error('Spore runner crashed')\n    if (endingOf(turn).kind !== 'answer') throw Error([turn.stopReason, turn.error, turn.detail].filter(Boolean).join(' — '))\n    console.log(turn.output.replaceAll(key, '[redacted]'))\n  } finally {\n    clearInterval(timer)\n    process.off('SIGINT', cancel)\n    process.off('SIGTERM', cancel)\n  }\n}\n\nif (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {\n  run(process.argv.slice(2)).catch(err => {\n    console.error(err.message.replaceAll(process.env.MOHDEL_LOCAL_API_SK || '\\0', '[redacted]'))\n    process.exitCode = 1\n  })\n}\n"
+    }
+  ],
+  "run": "<install>/node_modules/node-linux-x64/bin/node <install>/run.mjs --isolated-container <install>/route.json <task_file> <logs> </dev/null > <logs>/spore.txt 2> <logs>/spore-stderr.txt",
+  "trajectory": "atif",
+  "board": {
+    "command": "Spore runBatch with the default identity, <model> at <effort> and <task> as a single turn",
+    "wire_api": "Chat Completions through the local provider in mohdel. A private catalog entry points at the meter.",
+    "deviations": "Fresh workspace with the task directory linked as project/. The default prompt, tools and loop come from the npm release. Interactive ask and quiet are omitted. The adapter raises the round and time limits to leave room for the benchmark deadline. The disposable container provides isolation. The exec tool retains its write restrictions. No pre-existing plugins, memory or account."
+  },
+  "settings": {
+    "context_window": {
+      "given": true,
+      "path": [
+        "files",
+        "/opt/hlb/community/spore/route.json",
+        "content",
+        "context"
+      ],
+      "assumes": "Uses contextTokenLimit on the local model entry.",
+      "source": "run.mjs catalog, Spore src/resilience/transcript.js computeBudget"
+    },
+    "output_limit": {
+      "given": true,
+      "path": [
+        "files",
+        "/opt/hlb/community/spore/route.json",
+        "content",
+        "output"
+      ],
+      "sends": "The catalog carries outputTokenLimit. Spore requests no explicit outputBudget, so Chat Completions omits max_tokens and the meter supplies the reply limit.",
+      "source": "Spore src/core/loop.js, mohdel js/session/adapters/_output_cap.js and the offline wire test"
+    },
+    "input_modalities": {
+      "given": true,
+      "path": [
+        "files",
+        "/opt/hlb/community/spore/route.json",
+        "content",
+        "modalities"
+      ],
+      "behavior": "Uses the route inputFormat to select which media the model can receive.",
+      "source": "run.mjs catalog, Spore src/core/media.js"
+    },
+    "compaction": {
+      "behavior": "Inside a turn the context guard trims older tool results at 70% of the context limit. One fresh turn per task.",
+      "source": "Spore src/core/loop.js and src/resilience/context-guard.js"
+    },
+    "effort": {
+      "path": [
+        "files",
+        "/opt/hlb/community/spore/route.json",
+        "content",
+        "effort"
+      ],
+      "sends": "Explicit efforts are mapped to reasoning_effort unchanged. The default setting leaves it out.",
+      "source": "run.mjs catalog, mohdel js/session/adapters/_chat_completions.js and the offline wire test"
+    },
+    "sampling": {
+      "sends": "No temperature when reasoning_effort is set. Default route with no explicit effort uses temperature 0.",
+      "source": "mohdel js/session/adapters/_chat_completions.js buildRequest"
+    },
+    "disabled": [
+      {
+        "feature": "ask and quiet",
+        "why": "An unattended run needs a final answer without a person in the loop."
+      },
+      {
+        "feature": "nested OS confinement",
+        "why": "The dedicated task container supplies the boundary. The non-root check remains active."
+      }
+    ],
+    "tools": {
+      "default": "read, write, edit, exec, wsexec. No preinstalled third-party plugins.",
+      "source": "sporangia/default/spore.cmk and run.mjs definition"
+    },
+    "instructions": {
+      "files": "Shipped default identity with the standard workspace rules and task checkout. No benchmark-specific instructions.",
+      "source": "sporangia/default/spore.cmk and src/core/workspace.js"
+    },
+    "permissions": {
+      "mode": "One unattended turn as a non-root user with write access to the logs and checkout. The checkout must be outside /tmp and is linked as project/.",
+      "source": "run.mjs and rust/runner/src/main.rs"
+    },
+    "loop": {
+      "limits": "Adapter soft/hard limits of 100000/100005 rounds and 4/5 hours. The external task deadline and inference meter apply. Spore records zero cost for the unpriced local route. The progress guard remains active.",
+      "source": "run.mjs definition and catalog, Spore src/core/loop.js"
+    }
+  }
+}

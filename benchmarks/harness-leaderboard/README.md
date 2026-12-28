@@ -1,6 +1,12 @@
-# Harness Leaderboard adapter
+# Spore 1.87.0 for the Harness Leaderboard
 
-The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace from the [default sporangium](../../packages/spore/sporangia/default/spore.cmk) (`name: spore`). The adapter reads the instruction from a file and calls `runBatch` once. It disables `ask` and `quiet` for unattended execution and keeps the shipped prompt and memory settings.
+[Four-file bundle](community/spore/) · [Manifest](community/spore/manifest.json) · [Adapter](run.mjs) · [Effective workspace definition](examples/spore.cmk) · [Scripted ATIF example](examples/scripted-trajectory.json)
+
+Spore uses one general-purpose assistant. It writes and runs small programs for repeatable work and checks results against the task requirements. Each trial starts in a fresh workspace with the [default identity](../../packages/spore/sporangia/default/spore.cmk). The adapter passes the task to `runBatch` once, removes the interactive `ask` and `quiet` tools and retains `read`, `write`, `edit`, `exec` and `wsexec`. The optional request check stays off because the workspace has no `checks/request.cmk`. The example definition shows the configuration with the checkout at `/app`.
+
+The [bundle](community/spore/) pins [@rhizogrip/spore 1.87.0](https://www.npmjs.com/package/@rhizogrip/spore/v/1.87.0) and Node 24.24.0. It requires no Spore account. During inference the only required service is the leaderboard’s local Chat Completions meter.
+
+The [example trajectory](examples/scripted-trajectory.json) shows a file read, a write and a shell check. A loopback server supplied the responses and token counts. The model name identifies the route under test. Local checkout paths in the observations have been normalized to `project/`.
 
 ## Container requirements
 
@@ -18,6 +24,7 @@ Run the commands below from the Spore repository root in the same shell.
 ```sh
 out=$(mktemp -d)
 node benchmarks/harness-leaderboard/build.mjs "$out"
+diff -ru benchmarks/harness-leaderboard/community/spore "$out/community/spore"
 ```
 
 The builder creates `$out/community/spore/` with a manifest, logo, npm package descriptor and lockfile. It refuses to overwrite an existing directory. The manifest embeds [run.mjs](run.mjs) for [HFCommunity](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/main/hlb/community.py) to install inside the container.

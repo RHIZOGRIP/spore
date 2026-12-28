@@ -1,0 +1,107 @@
+{
+  "schema_version": "ATIF-v1.7",
+  "session_id": "21272079-e100-4620-9bd1-2091070a7343",
+  "agent": {
+    "name": "spore",
+    "version": "1.87.0",
+    "model_name": "deepseek-ai/DeepSeek-V4.1-Flash:deepinfra"
+  },
+  "steps": [
+    {
+      "step_id": 1,
+      "source": "user",
+      "message": "Change the greeting in greeting.txt to hello. Check the file.\nLeave the literal $(echo untouched) alone."
+    },
+    {
+      "step_id": 2,
+      "source": "agent",
+      "message": "",
+      "model_name": "deepseek-ai/DeepSeek-V4.1-Flash:deepinfra",
+      "reasoning_effort": "low",
+      "tool_calls": [
+        {
+          "tool_call_id": "call-read",
+          "function_name": "read",
+          "arguments": {
+            "path": "project/greeting.txt"
+          }
+        }
+      ],
+      "observation": {
+        "results": [
+          {
+            "source_call_id": "call-read",
+            "content": "{\"tool\":\"read\",\"call\":\"0001\",\"durationMs\":2,\"path\":\"project/greeting.txt\",\"encoding\":\"utf-8\",\"unit\":\"lines\",\"bytes\":3,\"offset\":1,\"lines\":1,\"eof\":true,\"content\":\"hi\\n\"}"
+          }
+        ]
+      }
+    },
+    {
+      "step_id": 3,
+      "source": "agent",
+      "message": "",
+      "model_name": "deepseek-ai/DeepSeek-V4.1-Flash:deepinfra",
+      "reasoning_effort": "low",
+      "tool_calls": [
+        {
+          "tool_call_id": "call-write",
+          "function_name": "write",
+          "arguments": {
+            "path": "project/greeting.txt",
+            "content": "hello\n"
+          }
+        }
+      ],
+      "observation": {
+        "results": [
+          {
+            "source_call_id": "call-write",
+            "content": "{\"tool\":\"write\",\"call\":\"0002\",\"durationMs\":3,\"exit\":0,\"files\":{\"out\":{\"path\":\"project/greeting.txt\",\"bytes\":6},\"err\":null}}"
+          }
+        ]
+      }
+    },
+    {
+      "step_id": 4,
+      "source": "agent",
+      "message": "",
+      "model_name": "deepseek-ai/DeepSeek-V4.1-Flash:deepinfra",
+      "reasoning_effort": "low",
+      "tool_calls": [
+        {
+          "tool_call_id": "call-wsexec",
+          "function_name": "wsexec",
+          "arguments": {
+            "command": "cd project && cat greeting.txt"
+          }
+        }
+      ],
+      "observation": {
+        "results": [
+          {
+            "source_call_id": "call-wsexec",
+            "content": "{\"tool\":\"wsexec\",\"call\":\"0003\",\"durationMs\":6,\"command\":\"cd project && cat greeting.txt\",\"exit\":0,\"files\":{\"in\":null,\"out\":{\"path\":\"calls/my78pyvx/0003/out\",\"bytes\":6,\"content\":\"hello\\n\"},\"err\":null}}"
+          }
+        ]
+      }
+    },
+    {
+      "step_id": 5,
+      "source": "agent",
+      "message": "Done.",
+      "model_name": "deepseek-ai/DeepSeek-V4.1-Flash:deepinfra",
+      "reasoning_effort": "low"
+    }
+  ],
+  "extra": {
+    "sporangium": "default",
+    "stop_reason": "answer",
+    "rounds": 4
+  },
+  "final_metrics": {
+    "total_steps": 5,
+    "total_prompt_tokens": 4000,
+    "total_cached_tokens": 0,
+    "total_completion_tokens": 72
+  }
+}
