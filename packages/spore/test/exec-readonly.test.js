@@ -159,6 +159,71 @@ describe('a write exec was refused', () => {
     expect(meta.hint).toMatch(/write, edit or wsexec/)
   })
 
+  it('keeps the exit of the last command and explains a denied write earlier in the pipeline', async () => {
+    mkdirSync(resolve(WS, 'home'))
+    const meta = JSON.parse(await exec({ command: 'touch "$PWD/home/local file" 2>&1 | tail -1' }))
+    expect(meta.exit).toBe(0)
+    expect(meta.files.err).toBeNull()
+    expect(meta.files.out.content).toMatch(/Permission denied/)
+    expect(meta.hint).toMatch(/exec is read-only/)
+    expect(meta.hint).toMatch(/wsexec/)
+    expect(readCall(WS, 'test', meta.call).hint).toBe(meta.hint)
+    expect(existsSync(resolve(WS, 'home/local file'))).toBe(false)
+  })
+
+  it('finds a refusal on stderr even when the shell continues', async () => {
+    const meta = JSON.parse(await exec({ command: 'touch data/blocked || echo continued' }))
+    expect(meta.exit).toBe(0)
+    expect(meta.files.out.content).toBe('continued\n')
+    expect(meta.hint).toMatch(/exec is read-only/)
+  })
+
+  it('recognises a write grant by its link and its real path, and names only available tools', async () => {
+    const project = resolve(WS, 'sub')
+    const grant = shownToModel(makeTools(WS, 50000, createCallTrail(WS, { runId: 'grant', state: hostState(WS) }), {
+      writes: [{ name: 'repo', path: project }], tools: ['exec', 'wsexec']
+    }).fns)
+    for (const path of ['repo/file', project + '/file', resolve(WS, 'repo/file')]) {
+      const meta = JSON.parse(await grant.exec({ command: `echo "mkdir ${path}: permission denied"` }))
+      expect(meta.hint).toMatch(/wsexec/)
+      expect(meta.hint).not.toMatch(/\bedit\b/)
+    }
+  })
+
+  it('points a system temporary file at the scratch directory exec can already write', async () => {
+    const meta = JSON.parse(await exec({ command: "echo 'sh: cannot create /tmp/result: Permission denied'" }))
+    expect(meta.hint).toContain('$TMPDIR')
+    expect(meta.hint).not.toContain('wsexec')
+    expect(JSON.parse(await exec({ command: 'touch "$TMPDIR/result"' })).exit).toBe(0)
+  })
+
+  it('does not suggest file tools for a dot path or commands the definition did not grant', async () => {
+    const command = 'echo "mkdir: $PWD/home/.cache: permission denied"'
+    const meta = JSON.parse(await exec({ command }))
+    expect(meta.hint).toContain('wsexec')
+    expect(meta.hint).not.toContain('edit')
+    const reader = shownToModel(makeTools(WS, 50000, createCallTrail(WS, { runId: 'reader', state: hostState(WS) }), {
+      tools: ['exec', 'read']
+    }).fns)
+    const hint = JSON.parse(await reader.exec({ command: 'touch data/blocked' })).hint
+    expect(hint).toContain('exec is read-only')
+    expect(hint).not.toMatch(/\b(write|edit|wsexec)\b/)
+  })
+
+  it('checks the end of long output without putting the output in the hint', async () => {
+    const meta = JSON.parse(await exec({ command: 'head -c 90000 /dev/zero | tr "\\0" x; echo; touch data/private 2>&1 || true' }))
+    expect(meta.files.out.content).toBeUndefined()
+    expect(meta.hint).toContain('wsexec')
+    expect(meta.hint).not.toContain('private')
+  })
+
+  it('does not join unrelated lines, path fragments, or a path that leaves a writable directory', async () => {
+    for (const path of ['/etc/data/file', 'metadata/file', 'data/../blocked', 'calls/test/0001/out']) {
+      const meta = JSON.parse(await exec({ command: `echo data/other >&2; echo "${path}: Permission denied" >&2; exit 1` }))
+      expect(meta.hint).toBeUndefined()
+    }
+  })
+
   it('says nothing when the failure is not a refused write', async () => {
     const meta = JSON.parse(await exec({ command: 'echo nope >&2; exit 3' }))
     expect(meta.exit).toBe(3)
@@ -175,5 +240,7 @@ describe('a write exec was refused', () => {
     const meta = JSON.parse(await wsexec({ command: 'touch /etc/spore-probe', out: 'data/w.txt' }))
     expect(meta.exit).not.toBe(0)
     expect(meta.hint).toBeUndefined()
+    const message = JSON.parse(await wsexec({ command: 'echo "data/out: Permission denied" >&2; exit 1' }))
+    expect(message.hint).toBeUndefined()
   })
 })

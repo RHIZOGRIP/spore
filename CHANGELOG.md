@@ -4,6 +4,32 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org/).
 
+## [1.87.0] — Added: a request check, a cell that suggests how to verify the work before a turn starts; changed: `exec` hints at a refused write its command reported on stdout or with exit 0
+
+### Added
+
+- **A request check.** A spore whose owner puts a cell in `checks/request.cmk` runs it once
+  before each turn's first round, on the incoming message alone, and its answer goes ahead of
+  the message as a suggestion of one way to verify the work, which the agent may set aside. The
+  cell has no tools, grants or history, runs on the spore's model and spends from the turn's
+  `cost` and `wall`. A cell that fails, or answers nothing or more than 1,200 characters, leaves
+  the turn to start without one. A `request_check` event records the suggestion or the failure.
+  ARCHITECTURE §Request checks; an example cell is in `packages/spore/examples/checks/`.
+
+### Changed
+
+- **`exec` hints at a refused write wherever its command reported it.** The hint that says
+  `exec` is read-only was given only when the command failed and the denial was on stderr, so
+  `touch data/x || echo failed` and a command ending in `2>&1 | tail` got none. It is now read
+  from the end of either stream, whatever the exit code, and only from a line that carries both
+  the denial and a path the agent may write. It names the tools the spore has, where it named
+  `write`, `edit` and `wsexec` to a spore granted none of them.
+- **A write refused under the system's `/tmp` points to `$TMPDIR`.** An `exec` command that
+  writes to an absolute `/tmp` path is refused, and its record now says that scratch files go in
+  `$TMPDIR`.
+- The Harness Leaderboard adapter runs spore 1.86.0, and its check covers every serving
+  provider of the leaderboard's community light evaluation as well as the released routes.
+
 ## [1.86.0] — Changed: a command stopped for being idle says what to check, and the next one cannot wait out the rest of the turn; fixed: a command working in a subprocess its thread started is not stopped as idle
 
 ### Changed

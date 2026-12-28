@@ -715,6 +715,7 @@ embedder, from outside the turn. `turn_end` is written by the supervisor.
 | `complete` | `output`, `usage`, `rounds`, `stopReason`, `cancelled`, `terminal`, and `because` for a `quiet` turn |
 | `deliverables` | `files`, each `{ path, bytes, mtime, mime }`, and `more` |
 | `recall` | `hits`, `scores`, or `failed` |
+| `request_check` | `ms` and either `suggestion` or `failed`. The optional request cell ran before the worker's first round. Its suggestion is separate from the user's message. |
 | `compaction_started` | `messages` to summarize, `kept` word for word, `estimated`, `sent`, `budget`: the summary is asked for, before the turn's first round |
 | `compaction` | `summaryChars`, `firstKeptIndex` |
 | `compaction_failed` | `why`, `estimated`, `sent`, `budget`: the history was over its bound and was not summarized |

@@ -2,8 +2,9 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { isAbsolute, resolve, dirname, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { safePath, hasDotSegment } from '../isolation/safe-path.js'
-import { CALLS_DIR, DATA_DIR, PRECURSOR_DIR, TMP_DIR, turnTmpOf, writableDirs } from '../core/spore-dir.js'
+import { CALLS_DIR, DATA_DIR, TMP_DIR, turnTmpOf, writableDirs } from '../core/spore-dir.js'
 import { SCHEDULE_DIR, refuseScheduleWrite, scheduleDir } from '../core/schedule.js'
+import { TOOL_NAMES } from '../core/tool-names.js'
 import { CONFINE_BIN, runShell } from '../core/command.js'
 import { contextView, dropIfEmpty, fileRecord, hashFile, INLINE_BUDGET, recorded } from '../core/call-record.js'
 import { isRefusal, refuse } from '../core/refusal.js'
@@ -11,17 +12,38 @@ import { SNIFF_BYTES, sniffImage } from '../core/media.js'
 import { SENT_BYTES, fits, shrink, sizeOf } from '../core/fit-image.js'
 import { NATIVE_DIR } from '../native.js'
 
-async function readHead (absPath, n) {
+async function readRange (absPath, n, start = 0) {
   const chunks = []
-  for await (const chunk of createReadStream(absPath, { start: 0, end: n - 1 })) chunks.push(chunk)
+  for await (const chunk of createReadStream(absPath, { start, end: start + n - 1 })) chunks.push(chunk)
   return Buffer.concat(chunks)
+}
+
+// A pipeline can put the diagnostic on stdout and return the last program's
+// exit code. Reuse short records and bound the extra read for a large log.
+async function diagnostics (abs, file) {
+  if (!file || file.bytes <= INLINE_BUDGET) return file?.content ?? ''
+  const length = Math.min(file.bytes, 65536)
+  const tail = await readRange(abs, length, file.bytes - length)
+  return tail.includes(0) ? '' : tail.toString('utf8')
+}
+
+// GNU tools can quote a path with ‘…’. Keep spaces inside a quoted path,
+// and ignore bare words like "home" that could just be part of the message.
+function * deniedPaths (text) {
+  const denied = /\b(?:EACCES|EROFS|permission denied|PermissionError|read-only file system)\b/i
+  if (!denied.test(text)) return
+  for (const line of text.split('\n')) {
+    if (!denied.test(line)) continue
+    const words = /(?:^|[\s=:(])(?:['‘]([^'’]+)['’]|"([^"]+)"|([^\s'":,()]+))/g
+    for (const [, single, double, bare] of line.matchAll(words)) {
+      if (!bare || bare.includes('/')) yield single ?? double ?? bare
+    }
+  }
 }
 
 async function readBytes (absPath, { offset, length, encoding, size }) {
   if (offset >= size || length === 0) return { text: '', bytesRead: 0, eof: offset >= size }
-  const chunks = []
-  for await (const chunk of createReadStream(absPath, { start: offset, end: offset + length - 1 })) chunks.push(chunk)
-  const buf = Buffer.concat(chunks)
+  const buf = await readRange(absPath, length, offset)
   return {
     text: new TextDecoder(encoding, { fatal: true }).decode(buf),
     bytesRead: buf.length,
@@ -129,6 +151,7 @@ export function recordRefusals (fns, trail) {
 
 export function makeTools (WS, maxOutput, trail, {
   deadline = () => Infinity,
+  tools = TOOL_NAMES,
   traceparent = null,
   modelSocket = null,
   storeSocket = null,
@@ -227,15 +250,25 @@ export function makeTools (WS, maxOutput, trail, {
     }
   }
 
-  // A write `exec` was refused reads, to the model, as a directory that cannot be written,
-  // and it gives up with the result in hand. The refusal is exec's, so the result says so,
-  // where the model is looking — only when the error names a place it could have written.
-  const refusedWrite = (errAbs) => {
-    if (!existsSync(errAbs)) return false
-    const text = readFileSync(errAbs, 'utf8').slice(-65536)
-    if (!/EACCES|EROFS|Permission denied|PermissionError|Read-only file system/.test(text)) return false
-    return [DATA_DIR, PRECURSOR_DIR, ...(schedules ? [SCHEDULE_DIR] : []), ...writes.map(w => w.name)].some(dir => text.includes(`${dir}/`) || text.includes(`'${dir}'`) || text.includes(`"${dir}"`) || text.includes(resolve(WS, dir))) ||
-      writeRoots.some(root => text.includes(root))
+  // Programs may report the workspace link or its destination. Keep the
+  // path and the diagnostic on one line so an unrelated listing cannot
+  // turn a denial elsewhere into advice to write to the workspace.
+  const destinations = [...islands.filter(dir => dir !== callsDir), ...writes.map(w => resolve(WS, w.name))]
+  const permissionHint = (text) => {
+    for (const name of deniedPaths(text)) {
+      const path = resolve(WS, name)
+      if (destinations.some(dir => under(path, dir))) {
+        const candidates = hasDotSegment(path, WS) ? ['wsexec'] : ['write', 'edit', 'wsexec']
+        const methods = candidates.filter(name => tools.includes(name))
+        const choices = new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(methods)
+        const action = choices ? ` If a write matters, check what succeeded and use ${choices} for the missing change.` : ''
+        return `exec is read-only outside ${TMP_DIR}/.${action}`
+      }
+      if (path.startsWith('/tmp/') && !under(path, WS) && !readRoots.some(dir => under(path, dir))) {
+        return `For scratch files exec can write to "$TMPDIR" (${TMP_DIR}/ in the workspace). An absolute /tmp path can be outside it.`
+      }
+    }
+    return null
   }
 
   const run = ({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, idleLimit, sig }) => runShell({
@@ -270,9 +303,18 @@ export function makeTools (WS, maxOutput, trail, {
     const idleLimit = afterIdle.has(call.round) ? last => retryIdleLimit(idleMs, deadline() - last) : null
     const ran = await run({ command, inAbs, outAbs, errAbs, confined, timeoutMs, idleMs, idleLimit, sig })
 
-    let hint = confined && ran.exit !== 0 && refusedWrite(errAbs)
-      ? `exec is read-only: nothing it runs can write but ${TMP_DIR}/. ${[DATA_DIR, PRECURSOR_DIR, ...writes.map(w => w.name)].map(dir => `${dir}/`).join(', ')} are writable — make the same write with write, edit or wsexec.`
-      : null
+    // Only unnamed streams belong to the runtime. A named empty file is a result.
+    if (!out) dropIfEmpty(outAbs)
+    if (!err) dropIfEmpty(errAbs)
+    const files = {
+      in: inAbs ? await fileRecord(inAbs, { workspace: WS }) : null,
+      out: await fileRecord(outAbs, { workspace: WS }),
+      err: await fileRecord(errAbs, { workspace: WS })
+    }
+    let hint = null
+    if (confined) {
+      hint = permissionHint(await diagnostics(errAbs, files.err)) ?? permissionHint(await diagnostics(outAbs, files.out))
+    }
     if (ran.killed === 'idle') {
       if (Number.isInteger(call.round)) afterIdle.add(call.round + 1)
       const left = deadline() - Date.now()
@@ -280,11 +322,6 @@ export function makeTools (WS, maxOutput, trail, {
       const reduced = ran.idleMs < idleMs ? ' The requested idle wait would have used the rest of the turn.' : ''
       hint = [hint, `No new output or CPU activity observed.${reduced}${clock} Check for a blocked process before waiting longer. For a short diagnostic, keep stdout and stderr separate and remove filters such as tail that wait for the process to exit.`].filter(Boolean).join(' ')
     }
-
-    // The runtime removes only what the runtime named; a caller-named path
-    // stays even when empty, because its emptiness is a fact about the run.
-    if (!out) dropIfEmpty(outAbs)
-    if (!err) dropIfEmpty(errAbs)
 
     return recorded(contextView(trail.finish(call, {
       command,
@@ -297,11 +334,7 @@ export function makeTools (WS, maxOutput, trail, {
       lastProgressAt: new Date(ran.lastProgressAt).toISOString(),
       ...(ran.spawnError ? { spawnError: ran.spawnError } : {}),
       ...(hint ? { hint } : {}),
-      files: {
-        in: inAbs ? await fileRecord(inAbs, { workspace: WS }) : null,
-        out: await fileRecord(outAbs, { workspace: WS }),
-        err: await fileRecord(errAbs, { workspace: WS })
-      }
+      files
     })))
   }
 
@@ -320,7 +353,7 @@ export function makeTools (WS, maxOutput, trail, {
 
       // Decided by the first bytes, not the extension: a downloaded file is named by
       // whatever the URL ended in, or by nothing.
-      const mime = sniffImage(await readHead(abs, SNIFF_BYTES))
+      const mime = sniffImage(await readRange(abs, SNIFF_BYTES))
       if (mime) {
         if (!images) {
           return refuse(`${path} is an image (${mime}), and this spore is not granted images — its definition needs an images: [count, size] line before it can look at one`)

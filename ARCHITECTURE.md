@@ -115,6 +115,13 @@ workspace, consumed by the next tool or program.
 
 **The exit code is the only success signal** — nothing else asserts success.
 
+An `exec` record can also carry a permission `hint`. A pipeline may send a
+diagnostic to stdout and exit zero. Spore checks the last 64 KiB of each stream
+for a permission diagnostic and a path on the same line. For a workspace write
+it names available tools. For a scratch path under the system's `/tmp` it
+points to `$TMPDIR`. The hint is advisory. It leaves the exit code, permissions
+and command unchanged.
+
 **`path` and `out` are different questions.** `path` is the file a call acts on — `read` reads
 it, `write` writes it, `edit` changes it in place; `out` is where a stream is sent, by `exec` and
 `wsexec`. `test/write-edit-contract.test.js` holds that line: every tool that acts on a file takes
@@ -1217,7 +1224,7 @@ The workspace is flat and undotted:
     /cells/           the cells the spore keeps, one directory each; never the agent's to write
     /tmp              this turn's scratch: a link to calls/<run>/tmp/
     /precursors/      sub-agent definitions
-    /checks/          the checks on what a turn is about to say; never the agent's to write
+    /checks/          optional checks on incoming requests and outgoing answers, owned by the operator
     /schedules/       what the clock says to it, and when; the agent's only when granted
     /node_modules/    the libraries an agent's programs may import, linked
     /data/            everything the agent makes
@@ -1675,6 +1682,24 @@ lines all read it, and a relay hands it to its adapter with the turn — without
 brief conversation, a sentence that can name a path — so a surface whose reader is a program is
 given the ending as data and none parses the text of a reply. `endingLine(record)` is
 the one line that names an ending where it is shown as it is: `hard:cost`, `error · KILLED`.
+
+### Request checks
+
+An owner can put [a request cell](packages/spore/examples/checks/request.cmk) in
+`checks/request.cmk` to ask for one independent way to verify the work. A fresh root turn
+runs it once before the worker's first round. This includes follow-ups. The cell receives
+only the incoming text for that turn, so a short follow-up can lack context. It has its
+own identity, inherits the root model and has no conversation history, recall, tools,
+file grants, sources, enzymes or answer check. Resuming a turn keeps the original suggestion.
+Cells never start request checks.
+
+The cell's answer travels as quoted advice ahead of the request. The worker decides
+whether the request supports it and how to verify it. As with recall, the transcript keeps
+that prefix beside the original message so it can be replayed without changing user speech.
+The `request_check` event records the suggestion or the failure and elapsed milliseconds.
+If the cell fails or returns empty text or more than 1,200 characters, the worker proceeds
+without advice, subject to the turn's remaining limits. The cell shares the turn's cost
+and wall limits. Removing the file disables the check for future turns.
 
 ### Answer checks
 

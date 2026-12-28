@@ -63,7 +63,7 @@ const DRIFT_FLOOR = 2_000
  *   — the spore's answer check, null when it keeps none
  * @returns {{ output: string|null, messages: Array, rounds: number, usage: object }}
  */
-export async function loop ({ model, system, prompt, tools, toolFns, describe, limits, ledger, emitter, mutators, terminalTools, signal, deadline, refusedSchedules, checkAnswer, logger, onMessage, sessionMemory, recall, now, interject, relimited, initialMessages, parentSpan, cacheTtl, reasoning, from }) {
+export async function loop ({ model, system, prompt, tools, toolFns, describe, limits, ledger, emitter, mutators, terminalTools, signal, deadline, refusedSchedules, checkAnswer, logger, onMessage, sessionMemory, recall, now, suggestion, startedAt = Date.now(), interject, relimited, initialMessages, parentSpan, cacheTtl, reasoning, from }) {
   const userMsg = { role: 'user', content: prompt }
   for (const dim of ['rounds', 'cost', 'wall']) {
     if (typeof limits[dim]?.soft !== 'number' || typeof limits[dim]?.hard !== 'number') {
@@ -84,7 +84,7 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
   // so it stays out of the system prompt, and nobody said it either. Both stay in front of
   // their message on every later turn, because a provider caches a conversation only up to
   // where it stops matching the one it was sent before.
-  const ahead = `${now ? `${now}\n\n` : ''}${recall ? `${recall}\n` : ''}`
+  const ahead = `${now ? `${now}\n\n` : ''}${recall ? `${recall}\n` : ''}${suggestion ? `${suggestion}\n\n` : ''}`
   if (ahead) sentWith(userMsg, ahead)
   const messages = (continuing ? initialMessages : [...initialMessages, userMsg]).map(asSent)
   for (const m of initialMessages) onMessage(m)
@@ -104,7 +104,6 @@ export async function loop ({ model, system, prompt, tools, toolFns, describe, l
   let resentAt = null
   let held = null
   const emit = (event, data) => emitter.emit(event, data)
-  const startedAt = Date.now()
   let wrapped = null
   let wrapAsked = false
   let wrappedAsAsked = false

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { startGate } from './fixtures/model-server.js'
 import { answers, calls, scriptedMo } from './fixtures/scripted-model.js'
 import { outsideRoot, outsideWorkspace } from './fixtures/outside-ws.js'
-import { readEvents, readTurns } from '../src/core/spore-dir.js'
+import { readEvents, readTranscript, readTurns } from '../src/core/spore-dir.js'
 
 const run = promisify(execFile)
 const SPORE = resolve(dirname(fileURLToPath(import.meta.url)), '../../spore-cli/bin/spore.js')
@@ -57,6 +57,58 @@ afterEach(async () => {
   await gate.close()
   for (const dir of [ws, home, forked]) if (dir) rmSync(dir, { recursive: true, force: true })
   forked = null
+})
+
+describe('a request check', () => {
+  const request = readFileSync(new URL('../examples/checks/request.cmk', import.meta.url), 'utf8')
+  const suggestions = () => readEvents(ws, { event: 'request_check' })
+
+  it('uses a fresh cell before each new turn and keeps its suggestion separate from user speech', { timeout: 60_000 }, async () => {
+    const mo = await start('request-check', (input, i) => answers(['first case', 'first answer', 'second case', 'second answer'][i]), {
+      'request.cmk': request, 'answer.check': NO_BAD
+    })
+    await spore('send', ws, 'first task')
+    await spore('send', ws, 'second task')
+    expect(suggestions()).toMatchObject([{ suggestion: 'first case' }, { suggestion: 'second case' }])
+    expect(mo.seen).toHaveLength(4)
+    const [first, work, second, again] = mo.seen.map(input => JSON.stringify(input))
+    expect(first).toContain('Derive one black-box check')
+    expect(first).toContain('first task')
+    expect(work).toContain('first case')
+    expect(work).not.toContain('Derive one black-box check')
+    expect(second).toContain('second task')
+    expect(second).not.toMatch(/first (task|answer|case)/)
+    expect(again).toContain('second case')
+    expect(again.match(/first case/g)).toHaveLength(1)
+    expect(readTranscript(ws).filter(m => m.role === 'user').map(m => m.content)).toEqual(['first task', 'second task'])
+    expect(checked()).toHaveLength(2)
+    for (const turn of readTurns(ws)) {
+      expect(turn.rounds).toBe(1)
+      expect(turn.treeMicros).toBeGreaterThan(turn.ownMicros)
+    }
+  })
+
+  it.each([
+    ['tools: [read]', 'takes no tools'],
+    ['model: other', 'inherits the model'],
+    ['rounds: [bad]', 'rounds']
+  ])('skips an invalid request cell with %s', { timeout: 30_000 }, async (field, why) => {
+    const mo = await start('request-invalid', () => answers('fine'), {
+      'request.cmk': request.replace('name: request', 'name: request\n' + field)
+    })
+    await spore('send', ws, 'hello')
+    expect(suggestions()).toMatchObject([{ failed: expect.stringContaining(why) }])
+    expect(mo.seen).toHaveLength(1)
+    expect(readTurns(ws).at(-1).output).toBe('fine')
+  })
+
+  it('drops an oversized suggestion without losing the turn', { timeout: 30_000 }, async () => {
+    const mo = await start('request-long', (input, i) => answers(i ? 'fine' : 'x'.repeat(1201)), { 'request.cmk': request })
+    await spore('send', ws, 'hello')
+    expect(suggestions()).toMatchObject([{ failed: expect.stringContaining('1200') }])
+    expect(JSON.stringify(mo.seen[1])).not.toContain('Independent verification')
+    expect(readTurns(ws).at(-1).output).toBe('fine')
+  })
 })
 
 describe('an answer check', () => {

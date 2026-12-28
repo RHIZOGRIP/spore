@@ -2,8 +2,6 @@
 
 The [Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) adapter runs the published Spore version pinned in [package.json](package.json). Each task gets a fresh workspace from the [default sporangium](../../packages/spore/sporangia/default/spore.cmk) (`name: spore`). The adapter reads the instruction from a file and calls `runBatch` once. It disables `ask` and `quiet` for unattended execution and keeps the shipped prompt and memory settings.
 
-For standalone runs, see the [Harbor pilot with rootless Podman](pilot/README.md).
-
 ## Container requirements
 
 **Run live tasks in a disposable, isolated container without host credentials or host mounts.** The adapter sets `unconfined: true` for the task workspace. The container provides isolation. Treat logs and tool output as public.
@@ -50,7 +48,7 @@ npm ci --prefix "$stage" --omit=dev --no-audit --no-fund
 node benchmarks/harness-leaderboard/smoke.mjs "$stage" "$PWD/.."
 ```
 
-To test every rendered route, install Harbor and the [leaderboard source tree](https://huggingface.co/spaces/harness-hub/harness-leaderboard/tree/main)'s Python dependencies. Set the path below to that checkout. The checks validate the manifest, route settings and recorded trajectories without contacting a model.
+To test the released reference routes and all serving providers in the community light evaluation, install Harbor and the Python dependencies of the [leaderboard source tree](https://huggingface.co/spaces/harness-hub/harness-leaderboard/tree/main). Set the path below to that checkout. The checks validate the manifest, route settings and recorded trajectories without contacting a model.
 
 ```sh
 export PYTHONPATH="/path/to/harness-leaderboard${PYTHONPATH:+:$PYTHONPATH}"

@@ -21,6 +21,7 @@ import { compactHistory, historyBound, historyOver } from '../resilience/compact
 import { createSessionMemory } from '../resilience/session-memory.js'
 import { makeTools, recordRefusals } from '../tools/make-tools.js'
 import { answerCheck, cellAnswerCheck } from './answer-check.js'
+import { requestCheck, requestNote } from './request-check.js'
 import { loop } from './loop.js'
 import { takesNoImages } from './media.js'
 import { describeCall } from './call-table.js'
@@ -283,6 +284,10 @@ export async function runSpore ({
     }).catch(err => logger.warn({ err: err.message }, '[spore] cannot read what the cells said of their starts and ends'))
     return telling
   }
+  const settleCells = async () => {
+    if (mo.told) await tellCells()
+    if (mo.spend) await mo.spend().catch(err => logger.warn({ err: err.message }, '[spore] cannot read what the cells spent; the runner settles the record from its own ledger'))
+  }
   if (mo.told) {
     events.on('heartbeat', ({ phase }) => { if (phase === 'tool') tellCells() })
     events.on('tool_end', () => { tellCells() })
@@ -292,6 +297,7 @@ export async function runSpore ({
   const deadline = () => wallFrom + live.wall.hard
   let { fns, defs, run } = makeTools(WS, maxOutput, trail, {
     deadline,
+    tools,
     traceparent: formatTraceparent(sporeDispatchSpan),
     modelSocket,
     storeSocket,
@@ -451,11 +457,23 @@ export async function runSpore ({
     }
 
     loopFrom = Date.now()
+    let suggestion = null
+    // A resumed turn already carries the suggestion beside its original request.
+    if (prompt === undefined && !resume && !wallStop.signal.aborted) {
+      const result = await requestCheck({ ws: WS, scratch: turnTmpOf(trail.root), prompt: turnPrompt, run, sig: wallStop.signal })
+      if (result) {
+        await settleCells()
+        events.emit('request_check', { ...result, ms: Date.now() - loopFrom })
+        if (result.suggestion) suggestion = requestNote(result.suggestion)
+      }
+    }
     const result = await loop({
       interject,
       model,
       system: systemBlocks,
       prompt: turnPrompt,
+      suggestion,
+      startedAt: loopFrom,
       now: dated ? [nowLine(), cellsLine(WS), interactionsLine(WS)].filter(Boolean).join('\n') : null,
       recall,
       tools: defs,
@@ -493,8 +511,7 @@ export async function runSpore ({
     // to infer it from structures that exist for other reasons.
     // A child that finished after our last response is invisible in a ledger that
     // only refreshes on one. Ask once, here, before the turn is written down.
-    if (mo.told) await tellCells()
-    if (mo.spend) await mo.spend().catch(err => logger.warn({ err: err.message }, '[spore] cannot read what the cells spent; the runner settles the record from its own ledger'))
+    await settleCells()
     if (result.stopReason === 'cancelled' && wallHit) result.stopReason = 'hard:wall'
 
     // What the turn hands back, read from `data/out/` rather than from the trail: a call

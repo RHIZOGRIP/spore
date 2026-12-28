@@ -6,6 +6,23 @@ from pathlib import Path
 from hlb import community, config
 
 
+def setups():
+    for model, spec in config.models().items():
+        if config.released(model):
+            for effort in config.reasoning_efforts(model):
+                yield model, spec["default_provider"], effort
+
+    # Community trials can use a separate route entry or a non-reference provider.
+    light = json.loads((config.DATA / "community_light.json").read_text())
+    for setup in light["setups"]:
+        model, effort = setup["model"], setup["effort"]
+        providers = config.serving_providers(model, effort)
+        if not providers:
+            raise SystemExit(f"No serving provider for {model} at {effort}")
+        for provider in providers:
+            yield model, provider, effort
+
+
 def check(folder):
     bundle = community.bundle(folder)
     manifest = bundle["manifest"]
@@ -21,37 +38,33 @@ def check(folder):
     install = community.install_dir(manifest)
     runner = Path(__file__).with_name("run.mjs").read_text()
     routes = []
-    for model, spec in config.models().items():
-        if not config.released(model):
-            continue
-        provider = spec["default_provider"]
+    for model, provider, effort in dict.fromkeys(setups()):
         wire = config.route_model(model, provider)
         limits = config.model_limits(model, provider)
-        for effort in config.reasoning_efforts(model):
-            plan = community.render(manifest, wire, effort, limits, bundle["locks"])
-            files = plan["files"]
-            if files[f"{install}/run.mjs"]["content"] != runner:
-                raise SystemExit("Rendered adapter differs from run.mjs")
-            route = files[f"{install}/route.json"]["content"]
-            expected = dict(model=wire, effort=effort, baseURL=community.WIRES["openai-chat"],
-                            context=limits["context_window"], output=limits["max_output_tokens"],
-                            modalities=list(limits["input_modalities"]))
-            if route != expected:
-                raise SystemExit(f"Unexpected rendered settings for {model} {effort}")
-            routes.append(route)
+        plan = community.render(manifest, wire, effort, limits, bundle["locks"])
+        files = plan["files"]
+        if files[f"{install}/run.mjs"]["content"] != runner:
+            raise SystemExit("Rendered adapter differs from run.mjs")
+        route = files[f"{install}/route.json"]["content"]
+        expected = dict(model=wire, effort=effort, baseURL=community.WIRES["openai-chat"],
+                        context=limits["context_window"], output=limits["max_output_tokens"],
+                        modalities=list(limits["input_modalities"]))
+        if route != expected:
+            raise SystemExit(f"Unexpected rendered settings for {wire} {effort}")
+        routes.append(route)
     if not routes:
         raise SystemExit("No released routes")
     print(f"Schema and conformity passed. Verified {len(routes)} rendered routes.")
     return routes
 
 
-def check_traces(directory, routes):
+def check_traces(directory, routes, version):
     from harbor.models.trajectories.trajectory import Trajectory
 
     for i, route in enumerate(routes):
         trace = directory / str(i) / "trajectory.json"
         result = Trajectory.model_validate_json(trace.read_text())
-        if result.agent.model_name != route["model"] or result.steps[-1].message != "Done.":
+        if result.agent.version != version or result.agent.model_name != route["model"] or result.steps[-1].message != "Done.":
             raise SystemExit(f"Unexpected agent or result in {trace}")
         if any(s.reasoning_effort != route["effort"] for s in result.steps if s.source == "agent"):
             raise SystemExit(f"Wrong effort in {trace}")
@@ -68,4 +81,4 @@ if __name__ == "__main__":
     if args.routes:
         args.routes.write_text(json.dumps(routes, indent=2) + "\n")
     if args.traces:
-        check_traces(args.traces, routes)
+        check_traces(args.traces, routes, community.load(args.folder)["version"])
