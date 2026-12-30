@@ -13,9 +13,17 @@ The [example trajectory](examples/scripted-trajectory.json) shows a file read, a
 **Run live tasks in a disposable, isolated container without host credentials or host mounts.** The adapter sets `unconfined: true` for the task workspace. The container provides isolation. Treat logs and tool output as public.
 
 - Use Linux x86-64 with glibc. The lockfile pins the Node runtime used by Spore.
-- Run as a [non-root user](../../rust/runner/src/main.rs#L281) with write access to the checkout and log directory.
+- Spore always [runs as a non-root user](../../rust/runner/src/main.rs#L281). For an existing non-root account, provide a writable checkout and log directory and a readable instruction file.
 - Start in the checkout, outside `/tmp`, Spore's installation and its [protected paths](../../rust/workspace/src/lib.rs#L1094). The workspace links the checkout as `project/`.
 - Set `MOHDEL_LOCAL_API_SK` to the local meter's dummy key. The adapter sends Chat Completions to the meter over loopback.
+
+### Root startup on HFCommunity
+
+The [launcher](launch.mjs) accepts UID 0 only at the HFCommunity installation and task paths, with an image-local checkout at `/app`, `/workspace`, `/repo` or `/testbed`. It refuses mounted checkouts and log directories. It gives group 1000 access to root-owned checkout files and read access to the instruction. It skips symlinks, special files, hard-linked files and set-ID programs. The collector retains ownership of the checkout. Git trusts just the checkout in the agent’s private configuration.
+
+The launcher makes `/logs/agent` group-writable and sticky, leaving existing log files untouched. It clears supplementary groups, switches to GID and UID 1000 and verifies the resulting IDs before starting Spore. A failed switch stops the run. No agent code runs as root.
+
+The network supervisor must be able to inspect the agent’s connections after the switch. The [offline guard](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/fb89b1863c12c87f35aa0ec39380053fa7848b70/hlb/data/nonet.py#L392) can deny even loopback when the supervisor and agent have different UIDs. The launcher checks TCP connectivity to the configured local meter before starting a turn. The check sends no inference request. If the guard denies access, prepare the checkout and logs before starting the guard and run the guard and agent under the same non-root account.
 
 ## Build
 
@@ -27,7 +35,7 @@ node benchmarks/harness-leaderboard/build.mjs "$out"
 diff -ru benchmarks/harness-leaderboard/community/spore "$out/community/spore"
 ```
 
-The builder creates `$out/community/spore/` with a manifest, logo, npm package descriptor and lockfile. It refuses to overwrite an existing directory. The manifest embeds [run.mjs](run.mjs) for [HFCommunity](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/main/hlb/community.py) to install inside the container.
+The builder creates `$out/community/spore/` with a manifest, logo, npm package descriptor and lockfile. It refuses to overwrite an existing directory. The manifest embeds [launch.mjs](launch.mjs) and [run.mjs](run.mjs) for [HFCommunity](https://huggingface.co/spaces/harness-hub/harness-leaderboard/blob/main/hlb/community.py) to install inside the container.
 
 ## Runtime
 
@@ -50,7 +58,7 @@ Use Node 24+ with the repository dependencies installed. The smoke test starts a
 node benchmarks/harness-leaderboard/adapter.test.mjs
 stage="$out/install"
 mkdir "$stage"
-cp "$out/community/spore/package.json" "$out/community/spore/package-lock.json" benchmarks/harness-leaderboard/run.mjs "$stage/"
+cp "$out/community/spore/package.json" "$out/community/spore/package-lock.json" benchmarks/harness-leaderboard/launch.mjs benchmarks/harness-leaderboard/run.mjs "$stage/"
 npm ci --prefix "$stage" --omit=dev --no-audit --no-fund
 node benchmarks/harness-leaderboard/smoke.mjs "$stage" "$PWD/.."
 ```

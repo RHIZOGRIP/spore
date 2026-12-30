@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -64,7 +64,8 @@ async function trial (route, index) {
     writeFileSync(config, JSON.stringify({ ...route, baseURL }))
     writeFileSync(prompt, task)
     writeFileSync(join(cwd, 'greeting.txt'), 'hi\n')
-    const child = spawn(binary, [join(install, 'run.mjs'), '--isolated-container', config, prompt, logs], {
+    mkdirSync(logs, { recursive: true })
+    const child = spawn(binary, [join(install, 'launch.mjs'), '--isolated-container', config, prompt, logs], {
       cwd,
       env: { HOME: temp, PATH: '/usr/local/bin:/usr/bin:/bin', TMPDIR: temp, MOHDEL_LOCAL_API_SK: key },
       timeout: 30000
@@ -73,8 +74,11 @@ async function trial (route, index) {
     child.stdout.on('data', s => { out += s })
     child.stderr.on('data', s => { out += s })
     const [code] = await once(child, 'close')
+    const stderr = join(logs, 'spore-stderr.txt')
+    if (existsSync(stderr)) out += readFileSync(stderr, 'utf8')
     assert(!out.includes(key))
     assert.equal(code, 0, out)
+    assert.equal(readFileSync(join(logs, 'spore.txt'), 'utf8').trim(), 'Done.')
     assert.equal(requests.length, replies.length + 1)
     assert(requests[0].body.messages.some(m => m.role === 'system' && m.content.includes(identity)), 'Expected the published default prompt')
     assert.equal(readFileSync(join(logs, 'spore.cmk'), 'utf8').split('\n---\n')[1].trim(), identity)

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parseDefinition } from '@rhizogrip/spore'
+import { checkMeter, checkPaths, dropPrivileges, grant } from './launch.mjs'
 import { catalog, definition, trajectory } from './run.mjs'
 
 const route = {
@@ -14,6 +16,51 @@ const route = {
   output: 8000,
   modalities: ['text', 'image']
 }
+
+test('root setup is limited to known disposable paths with no nested mounts', () => {
+  const paths = ['/app', '/logs/agent', '/tmp/hlb-spore-task.md', '/opt/hlb/community/spore']
+  const mounts = '1 0 0:1 / / rw - overlay overlay rw\n2 1 0:2 / /proc rw - proc proc rw\n'
+  checkPaths(...paths, mounts)
+  for (const mount of ['/app', '/app/sub', '/logs', '/logs/agent', paths[2]]) {
+    assert.throws(() => checkPaths(...paths, mounts + '3 1 0:3 / ' + mount + ' rw - tmpfs tmpfs rw'), /image-local/)
+  }
+  for (const i of paths.keys()) {
+    assert.throws(() => checkPaths(...paths.with(i, '/'), mounts), /Unexpected/)
+  }
+  assert.throws(() => checkPaths(...paths, ''), /mount table/)
+  const dir = mkdtempSync(join(tmpdir(), 'spore-launch-test-'))
+  try {
+    symlinkSync(dir, join(dir, 'link'))
+    assert.throws(() => grant(join(dir, 'link'), 'logs'), /Unexpected/)
+    assert.throws(() => grant(join(dir, 'link'), 'checkout'), /Unexpected/)
+    assert.throws(() => grant(join(dir, 'link'), 'task'), /Unexpected/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the launcher clears groups before changing IDs and verifies the result', () => {
+  const calls = []
+  const proc = {
+    setgroups: groups => calls.push(['groups', groups]),
+    setgid: gid => calls.push(['gid', gid]),
+    setuid: uid => calls.push(['uid', uid]),
+    getuid: () => 1000,
+    geteuid: () => 1000,
+    getgid: () => 1000,
+    getegid: () => 1000,
+    getgroups: () => [1000]
+  }
+  dropPrivileges(proc)
+  assert.deepEqual(calls, [['groups', []], ['gid', 1000], ['uid', 1000]])
+  for (const key of ['getuid', 'geteuid', 'getgid', 'getegid', 'getgroups']) {
+    assert.throws(() => dropPrivileges({ ...proc, [key]: () => key === 'getgroups' ? [1000, 0] : 0 }), /drop task privileges/)
+  }
+})
+
+test('the meter preflight only accepts loopback', async () => {
+  await assert.rejects(checkMeter('http://example.org:8787/v1'), /local leaderboard meter/)
+})
 
 test('catalog preserves the route, limits and explicit effort', () => {
   const entry = catalog(route)['local/trial']

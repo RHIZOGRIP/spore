@@ -10,6 +10,7 @@ const config = '<install>/route.json'
 // The settings audit follows the rendered plan, after <install> is expanded.
 const path = key => ['files', '/opt/hlb/community/spore/route.json', 'content', key]
 const runner = readFileSync(join(here, 'run.mjs'), 'utf8')
+const launcher = readFileSync(join(here, 'launch.mjs'), 'utf8')
 const manifest = {
   schema: 1,
   id: 'spore',
@@ -39,9 +40,10 @@ const manifest = {
         modalities: '<input_modalities>'
       }
     },
+    { path: '<install>/launch.mjs', format: 'text', content: launcher },
     { path: '<install>/run.mjs', format: 'text', content: runner }
   ],
-  run: `${node} <install>/run.mjs --isolated-container ${config} <task_file> <logs> </dev/null > <logs>/spore.txt 2> <logs>/spore-stderr.txt`,
+  run: `unset NODE_OPTIONS NODE_PATH; exec ${node} <install>/launch.mjs --isolated-container ${config} <task_file> <logs> </dev/null`,
   trajectory: 'atif',
   board: {
     command: 'Spore runBatch with the default identity, <model> at <effort> and <task> as a single turn',
@@ -93,8 +95,8 @@ const manifest = {
       source: 'sporangia/default/spore.cmk and src/core/workspace.js'
     },
     permissions: {
-      mode: 'One unattended turn as a non-root user with write access to the logs and checkout. The checkout must be outside /tmp and is linked as project/.',
-      source: 'run.mjs and rust/runner/src/main.rs'
+      mode: 'One unattended non-root turn. On root startup the launcher grants group access to the image checkout and logs, clears supplementary groups and switches to UID/GID 1000 before running Spore. The checkout is linked as project/. The agent needs access to the local meter.',
+      source: 'launch.mjs, run.mjs and rust/runner/src/main.rs'
     },
     loop: {
       limits: 'Adapter soft/hard limits of 100000/100005 rounds and 4/5 hours. The external task deadline and inference meter apply. Spore records zero cost for the unpriced local route. The progress guard remains active.',

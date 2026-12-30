@@ -36,15 +36,18 @@ def check(folder):
         raise SystemExit("\n".join(errors))
 
     install = community.install_dir(manifest)
-    runner = Path(__file__).with_name("run.mjs").read_text()
+    sources = {name: Path(__file__).with_name(name).read_text() for name in ("run.mjs", "launch.mjs")}
     routes = []
     for model, provider, effort in dict.fromkeys(setups()):
         wire = config.route_model(model, provider)
         limits = config.model_limits(model, provider)
         plan = community.render(manifest, wire, effort, limits, bundle["locks"])
         files = plan["files"]
-        if files[f"{install}/run.mjs"]["content"] != runner:
-            raise SystemExit("Rendered adapter differs from run.mjs")
+        for name, source in sources.items():
+            if files[f"{install}/{name}"]["content"] != source:
+                raise SystemExit(f"Rendered adapter differs from {name}")
+        if f"{install}/launch.mjs --isolated-container" not in plan["run"]:
+            raise SystemExit("Rendered command does not use the launcher")
         route = files[f"{install}/route.json"]["content"]
         expected = dict(model=wire, effort=effort, baseURL=community.WIRES["openai-chat"],
                         context=limits["context_window"], output=limits["max_output_tokens"],

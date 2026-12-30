@@ -3,7 +3,7 @@
  * agent, tools, loop and model broker. The caller supplies the outer sandbox.
  */
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -120,7 +120,15 @@ async function run (args) {
   mkdirSync(join(dir, 'mohdel'), { recursive: true })
   writeFileSync(join(dir, 'mohdel/curated.json'), JSON.stringify(models))
   mkdirSync(ws)
-  const cmk = definition(realpathSync('.'))
+  const checkout = realpathSync('.')
+  const cmk = definition(checkout)
+  if (existsSync(join(checkout, '.git'))) {
+    // The collector retains ownership. Trust only this checkout in the
+    // disposable agent's own Git config. Never run Git as the launcher.
+    mkdirSync(join(ws, 'home'))
+    writeFileSync(join(ws, 'home/.gitconfig'),
+      `[safe]\n\tdirectory = ${JSON.stringify(checkout)}\n[user]\n\tname = Spore\n\temail = spore@example.invalid\n`)
+  }
   writeFileSync(join(ws, 'spore.cmk'), cmk)
   writeFileSync(join(ws, 'sporangium.json'), JSON.stringify({ sporangium }))
   const opened = openWorkspace(ws, { allowGranted: true })
@@ -133,7 +141,7 @@ async function run (args) {
   let seen = -1
   const save = turn => {
     const messages = readTranscript(ws)
-    if (!messages.length && turn) throw Error('No transcript for completed turn')
+    if (!messages.length && turn && endingOf(turn).kind === 'answer') throw Error('No transcript for completed turn')
     if (!messages.length || (!turn && seen === messages.length)) return
     const trace = trajectory(messages, { ...config, id }, turn)
     const json = JSON.stringify(trace, (_, value) => typeof value === 'string' ? value.replaceAll(key, '[redacted]') : value)
